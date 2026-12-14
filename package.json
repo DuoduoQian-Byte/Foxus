@@ -1,0 +1,22 @@
+{
+  "name": "focus-core",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Foxus：一个外壳 + 三个 Observer（Browser / Desktop / Day）。这份 package.json 管的是 Node 那侧（shared/ + observers/）的依赖，放在根目录是为了让两边都找得到 koffi。外壳（app/）是独立的 Electron 包，有自己的 package.json。",
+  "type": "module",
+  "engines": {
+    "node": ">=20.11"
+  },
+  "scripts": {
+    "collect": "node observers/day/collect.mjs",
+    "check": "node --check observers/desktop/identify.mjs && node tests/test-identify.mjs && node tests/test-window-fp.mjs && node tests/test-basis-trace.mjs && node tests/test-visits.mjs && node tests/test-mapping.mjs && node scripts/check-vars.mjs && node scripts/check-tokens.mjs && node scripts/check-refs.mjs && node scripts/check-label-state.mjs && node scripts/check-day-snapshots.mjs && node scripts/check-panel-purity.cjs && node tests/test-update-check.mjs",
+    "dist": "electron-builder --config electron-builder.yml",
+    "dist:dir": "electron-builder --config electron-builder.yml --dir"
+  },
+  "dependencies": {
+    "koffi": "^3.3.1"
+  },
+  "devDependencies": {
+    "electron-builder": "^26.0.12"
+  }
+}

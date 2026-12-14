@@ -1,0 +1,8 @@
+<script>/* 全局字号（2026-11-09）：主页面把比例写在 localStorage，这里同源读一次。
+   2026-12-09：基准字号（--t-base）也在这里读 —— 设置 › 外观 里可改，默认 12px（2026-12-10 用户定）。 */
+try{
+  var _fs=localStorage.getItem("focusFontScale");
+  if(_fs)document.documentElement.style.setProperty("--t-scale",_fs);
+  var _fb=Number(localStorage.getItem("focusFontBase"));
+  if(_fb>0)document.documentElement.style.setProperty("--t-base",_fb+"px");
+}catch(e){}</script>

@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>今日额度提醒</title>
+<link rel="stylesheet" href="/styles/tokens.css">
+<link rel="stylesheet" href="/styles/timeline.css">
+<style>
+  /* 只活在外壳的 480px 无边框窗口里：整页就是那张卡，没有遮罩、没有外部留白。
+     卡片结构、列表、星标、四组网格全部复用 timeline.css 的 .la-*（与主界面同一套）。 */
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body { background: var(--panel); color: var(--text2);
+         font: var(--t-3)/1.5 var(--font-sans) }
+  .la-dlg { width: 100%; max-width: none; max-height: none; height: auto;
+            border: 0; border-radius: 0; box-shadow: none; background: var(--panel) }
+  /* 无边框窗口靠这一条拖动；按钮区域必须 no-drag，否则点不动 */
+  .la-hd { -webkit-app-region: drag; user-select: none }
+  .la-hd button, .la-ft button { -webkit-app-region: no-drag }
+  /* 窗口宽 480：保持主界面在宽屏下的两列网格与单行底栏 */
+  #dlg .la-grid { grid-template-columns: 1fr 1fr }
+  #dlg .la-ft { flex-wrap: nowrap }
+</style>
+</head>
+<body>
+<div class="la-dlg" id="dlg" role="dialog" aria-modal="true" aria-labelledby="laTitle">
+  <div class="la-hd">
+    <div class="la-title" id="laTitle">今日额度提醒</div>
+    <div class="la-meta" id="laMeta"></div>
+    <button class="la-x" id="laMin" aria-label="最小化" title="最小化">
+      <svg class="icon sm" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+           stroke-width="2" stroke-linecap="round"><path d="M5 12h14"/></svg>
+    </button>
+    <button class="la-x" id="laClose" aria-label="关闭" title="关闭">
+      <svg class="icon sm" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+           stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+    </button>
+  </div>
+  <div class="la-body" id="laBody"></div>
+  <div class="la-ft">
+    <span class="la-note">每日 00:00 重置额度及提醒状态；额度使用率达到 80% 和 100% 时分别触发提醒</span>
+    <div class="la-btns">
+      <button class="ghost" id="laManage">打开限额管理</button>
+      <button class="primary" id="laLater">暂不处理</button>
+    </div>
+  </div>
+</div>
+<script src="/js/ui-kit.js"></script>
+<script>
+// ============================================================================
+//  今日额度提醒（2026-12-02）—— 外壳的独立置顶窗口加载这一页。
+//
+//  ⚠ 这一页**不判断该不该弹**：那是外壳的事（app/main.mjs 的 syncLimitAlert，
+//    按"每项每档每天一次、解决后撤销"记档）。它只负责画、试小窗、把出口发回外壳：
+//      ✕ / 暂不处理 → 关窗（当天不再为这一档自动弹）；－ → 最小化（任务栏可恢复）
+//      打开限额管理  → 关窗 + 唤起主窗口并落到「AI 调用限额配置」
+//  ⚠ 数据来自 `/api/limit-alerts`（服务端算好 level 0/80/100），页面不重复门槛逻辑。
+//  ⚠ 点窗口外不存在、Esc 也不关（用户 2026-12-02 定：必须显式点出口）。
+// ============================================================================
+const { esc } = UIK;
+const FA = window.focusAlert || null;      // 只在外壳里存在（app/limit-alert-preload.cjs）
+try { if (localStorage.getItem('fc-light') === '1') document.body.classList.add('light'); } catch (e) { /* 默认深色 */ }
+
+function closeWin() { if (FA) FA.close(); else window.close(); }
+
+function statusText(it) {
+  return it.level >= 100
+    ? '已耗尽（' + it.used + '/' + it.cap + '）'
+    : '仅剩' + (it.cap - it.used) + '次（' + it.used + '/' + it.cap + '）';
+}
+
+function render(bad, all) {
+  const trigHtml = bad.map(it => {
+    const done = it.level >= 100;
+    const tone = done ? 'is-danger' : 'is-warn';
+    return '<div class="la-item ' + tone + '">'
+      + '<div class="la-top"><span class="la-name">' + esc(it.name) + '</span>'
+      + '<span class="la-status ' + tone + '">' + esc(statusText(it)) + '</span></div>'
+      + '<div class="la-impact">' + esc(it.impact || '') + '</div>'
+      + '</div>';
+  }).join('');
+
+  // 接口已按分组排好序：同一组的项连续出现，换组就开一个新格子
+  const groups = [];
+  for (const it of all) {
+    let g = groups[groups.length - 1];
+    if (!g || g.name !== it.group) { g = { name: it.group, list: [] }; groups.push(g); }
+    g.list.push(it);
+  }
+  const gridHtml = groups.map(g => {
+    const rows = g.list.map(it => {
+      const trig = it.level > 0;
+      const done = it.level >= 100;
+      const tone = done ? ' is-danger' : ' is-warn';
+      return '<div class="la-row' + (trig ? ' is-triggered' + tone : '') + '">'
+        + '<span class="la-star' + (trig ? tone : '') + '">' + (trig ? '★' : '') + '</span>'
+        + '<span class="la-rowname">' + esc(it.name) + '</span>'
+        + '<span class="la-num">' + it.used + ' / ' + it.cap + '</span>'
+        + '</div>';
+    }).join('');
+    return '<div class="la-group"><div class="la-gtitle">' + esc(g.name) + '</div>' + rows + '</div>';
+  }).join('');
+
+  document.getElementById('laMeta').textContent = '本次触发 ' + bad.length + ' 项';
+  document.getElementById('laBody').innerHTML =
+      '<div class="la-list">' + trigHtml + '</div>'
+    + '<div><div class="la-sec"><span>今日全局额度（★ 本次触发）</span><span>已用 / 上限</span></div>'
+    + '<div class="la-grid">' + gridHtml + '</div></div>';
+}
+
+let lastSig = '';
+async function load() {
+  let d = null;
+  try {
+    const r = await fetch('/api/limit-alerts', { cache: 'no-store' });
+    if (r.ok) d = await r.json();
+  } catch (e) { return; }                 // 服务暂时答不上：保持当前画面，下一轮再试
+  if (!d || !Array.isArray(d.items)) return;
+  const bad = d.items.filter(x => x.level > 0);
+  if (!bad.length) { closeWin(); return; }  // 条件已解除：窗口自己收走
+  const sig = JSON.stringify(bad.map(x => [x.id, x.level, x.used, x.cap]));
+  if (sig === lastSig) return;
+  lastSig = sig;
+  render(bad, d.items);
+  // 窗口按内容高矮现调（外壳的 resize 通道）；量的是整页高度，不是视口
+  requestAnimationFrame(() => { if (FA) FA.resize(document.documentElement.scrollHeight); });
+}
+
+document.getElementById('laClose').addEventListener('click', closeWin);
+document.getElementById('laMin').addEventListener('click', () => { if (FA) FA.minimize(); });
+document.getElementById('laLater').addEventListener('click', closeWin);
+document.getElementById('laManage').addEventListener('click', () => {
+  if (FA) FA.openLimits(); else closeWin();
+});
+load();
+setInterval(load, 10000);
+</script>
+</body>
+</html>

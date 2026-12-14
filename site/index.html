@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Foxus — 让分心止于当下，时间清晰可见</title>
+<meta name="description" content="Foxus 是一款适用于 Windows 的专注工具，可监测桌面窗口与浏览器页面，根据专注目标判定、干预、分类当前活动，同时生成每日活动时间线与时间分配统计。所有数据均保存在本机，模型 API Key 由用户自行配置。">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Foxus — 让分心止于当下，时间清晰可见">
+<meta property="og:description" content="Foxus 是一款适用于 Windows 的专注工具，可监测桌面窗口与浏览器页面，根据专注目标判定、干预、分类当前活动，同时生成每日活动时间线与时间分配统计。所有数据均保存在本机，模型 API Key 由用户自行配置。">
+<meta name="twitter:card" content="summary">
+<link rel="icon" href="./assets/favicon-20261213.svg" type="image/svg+xml">
+<meta name="theme-color" content="#f6f9fc" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#07141f" media="(prefers-color-scheme: dark)">
+<script>
+(function () {
+  try {
+    var t = localStorage.getItem('foxus-theme');
+    if (t === 'dark' || (!t && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
+      document.documentElement.classList.add('dark');
+    }
+  } catch (e) {}
+})();
+</script>
+<link rel="stylesheet" href="./assets/site.css">
+</head>
+<body>
+
+<header class="site-header">
+  <div class="container header-inner">
+    <a class="brand" href="#/home" aria-label="Foxus 首页">
+      <img src="./assets/logo.svg" alt="" width="30" height="30">
+      <span class="brand-name">Foxus</span>
+      <span class="version-badge">v<span data-version>0.1.0</span></span>
+    </a>
+
+    <nav class="nav" aria-label="主导航">
+      <a href="#/home" data-view-link="home">首页</a>
+      <a href="#/changelog" data-view-link="changelog">更新日志</a>
+      <a href="#/guide" data-view-link="guide">安装说明</a>
+      <a href="#/privacy" data-view-link="privacy">隐私政策</a>
+    </nav>
+
+    <div class="header-actions">
+      <button type="button" id="themeToggle" class="icon-btn" aria-label="切换浅色或深色模式" aria-pressed="false" title="切换浅色 / 深色模式">
+        <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <circle cx="12" cy="12" r="4"/>
+          <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>
+        </svg>
+        <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>
+        </svg>
+      </button>
+
+      <a class="gh-btn" href="https://github.com/DuoduoQian-Byte/Foxus" data-repo-link target="_blank" rel="noopener noreferrer" aria-label="Foxus GitHub 仓库">
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <path fill-rule="evenodd" clip-rule="evenodd" d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z"/>
+        </svg>
+        <span class="gh-label">GitHub</span>
+      </a>
+    </div>
+  </div>
+
+  <nav class="nav-mobile" aria-label="主导航（移动端）">
+    <a href="#/home" data-view-link="home">首页</a>
+    <a href="#/changelog" data-view-link="changelog">更新日志</a>
+    <a href="#/guide" data-view-link="guide">安装说明</a>
+    <a href="#/privacy" data-view-link="privacy">隐私政策</a>
+  </nav>
+</header>
+
+<main>
+<div id="view-home" class="view">
+<section class="hero">
+    <div class="container">
+      <div class="hero-meta">
+        <span class="hero-kicker">Windows 专注工具</span>
+        <p class="hero-meta-list">
+          <span>免费开源</span>
+          <span>模型 API Key 自行配置</span>
+          <span>本地数据存储</span>
+        </p>
+      </div>
+
+      <h1 class="hero-title">
+        <span class="title-line">让分心止于当下，</span>
+        <span class="title-line"><mark>时间清晰可见。</mark></span>
+      </h1>
+
+      <div class="hero-bottom">
+        <p class="hero-lead">实时识别使用行为，分心即刻拦截窗口；完整记录软件使用轨迹与时长分布，让全天<span class="nowrap">时间分配一目了然</span>。</p>
+        <div class="hero-actions">
+          <a class="btn-primary" href="https://github.com/DuoduoQian-Byte/Foxus/releases/latest" data-release-link target="_blank" rel="noopener noreferrer">
+            <span>前往 GitHub 下载</span>
+            <span class="btn-arrow" aria-hidden="true">↗</span>
+          </a>
+          <a class="btn-secondary" href="#/guide">查看安装说明 <span aria-hidden="true">→</span></a>
+        </div>
+      </div>
+
+      <!-- 截图：把文件放到 assets/screenshot.png 即自动替换下方占位框。 -->
+      <figure class="shot">
+        <img id="softwareScreenshot" src="./assets/screenshot.png" alt="Foxus 时间线界面截图" width="1920" height="1109" hidden
+             onload="this.hidden=false;document.getElementById('screenshotPlaceholder').hidden=true"
+             onerror="this.hidden=true;document.getElementById('screenshotPlaceholder').hidden=false">
+        <div class="shot-placeholder" id="screenshotPlaceholder">
+          <span class="shot-kicker">SCREENSHOT · 16:9</span>
+          <p>软件截图占位区域</p>
+          <p class="shot-path">./assets/screenshot.png</p>
+        </div>
+      </figure>
+      <p class="shot-caption">时间线：按类别归并每日活动，展示活动时长及对应判定结果。</p>
+    </div>
+  </section>
+
+  <section class="section section-features">
+    <div class="container">
+      <div class="section-head">
+        <p class="kicker">工作方式</p>
+        <h2 class="section-title">把一天，整理成一条可核对的时间线。</h2>
+      </div>
+
+      <div class="feature-list">
+        <article class="feature">
+          <span class="feature-num" aria-hidden="true">01</span>
+          <h3>浏览器判定</h3>
+          <p>读取你在看的网页信息，判断当前页面是否符合专注目标。</p>
+        </article>
+        <article class="feature">
+          <span class="feature-num" aria-hidden="true">02</span>
+          <h3>桌面判定</h3>
+          <p>监测你的桌面窗口，判断当前活动是否符合专注目标。</p>
+        </article>
+        <article class="feature">
+          <span class="feature-num" aria-hidden="true">03</span>
+          <h3>时间线汇总</h3>
+          <p>记录你各时段的活动内容与类型，呈现你一天的注意力分配情况。</p>
+        </article>
+        <article class="feature">
+          <span class="feature-num" aria-hidden="true">04</span>
+          <h3>个性化标准制定</h3>
+          <p>按照你的专注目标，个性化拦截分心内容，支持误拦申诉与限时放行，让你的时间由自己掌控。</p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <section class="band">
+    <div class="container">
+      <div class="section-head">
+        <p class="kicker">本地与成本</p>
+        <h2 class="section-title">数据留在本机，成本由你掌控。</h2>
+      </div>
+
+      <div class="band-grid">
+        <article>
+          <h3>使用成本</h3>
+          <p>Foxus 免费开源，无需注册账号。模型 API Key 由用户自行申请和配置，费用按照模型服务商实际调用量结算。Foxus 不代收模型费用，也不收取佣金。</p>
+        </article>
+        <article>
+          <h3>本地数据与说明</h3>
+          <p>活动记录、判定过程中读取的窗口文本及 API Key 均保存在本机数据目录。Foxus 不提供云端服务。启用 AI 判定后，必要的活动内容仅发送至用户自行配置的模型接口。安装包通过 GitHub Releases 分发。</p>
+          <div class="band-links">
+            <a href="#/guide">查看安装说明 <span aria-hidden="true">→</span></a>
+            <a href="#/privacy">隐私政策 <span aria-hidden="true">→</span></a>
+          </div>
+        </article>
+      </div>
+    </div>
+  </section>
+</div>
+
+<section id="view-changelog" class="view page" hidden>
+<div class="container container-narrow">
+    <div class="page-head">
+      <h1 class="page-title">更新日志</h1>
+    </div>
+
+    <article class="entry">
+      <div class="entry-head">
+        <div class="entry-meta">
+          <span class="badge-latest">最新</span>
+          <h2 class="entry-version">v<span data-version>0.1.0</span></h2>
+          <time class="entry-date" datetime="2026-12-14">2026-12-14</time>
+        </div>
+        <a class="entry-link" href="https://github.com/DuoduoQian-Byte/Foxus/releases/latest" data-release-link target="_blank" rel="noopener noreferrer">前往 GitHub 下载 ↗</a>
+      </div>
+      <ul>
+        <li>首个公开版本</li>
+        <li>支持浏览器页面与桌面窗口活动识别</li>
+        <li>支持 AI 判定、黑白名单及限时放行</li>
+        <li>支持时间线、判定记录及数据保留管理</li>
+        <li>所有活动记录均保存在本机</li>
+      </ul>
+    </article>
+  </div>
+</section>
+
+<section id="view-guide" class="view page" hidden>
+<div class="container container-narrow">
+    <div class="page-head">
+      <h1 class="page-title">安装说明</h1>
+    </div>
+
+    <div class="guide-steps">
+      <section class="guide-step">
+        <span class="step-index" aria-hidden="true">01</span>
+        <div class="step-body">
+          <h2>安装</h2>
+          <p>从 GitHub Releases 下载 Foxus-Setup-*.exe，按照安装向导完成安装并启动程序。</p>
+        </div>
+      </section>
+
+      <section class="guide-step">
+        <span class="step-index" aria-hidden="true">02</span>
+        <div class="step-body">
+          <h2>载入浏览器扩展</h2>
+          <p>访问 Chrome 扩展管理页面（<code>chrome://extensions</code>）或 Edge 扩展管理页面（<code>edge://extensions</code>），启用「开发者模式」，选择「加载已解压的扩展程序」，指定 <code>%USERPROFILE%\Foxus\extension</code> 文件夹（新手引导第 3 步显示完整路径），并确认扩展已启用。</p>
+        </div>
+      </section>
+
+      <section class="guide-step">
+        <span class="step-index" aria-hidden="true">03</span>
+        <div class="step-body">
+          <h2>配置模型</h2>
+          <p>在「设置 › API 密钥」中添加模型配置。接口地址填写兼容 OpenAI Chat Completions 的服务地址，并填写模型名称及 API Key。</p>
+          <p>随后进入「用量与限额 › 模型定价规则」，配置对应模型的价格信息。</p>
+          <p>未配置可用模型时，AI 判定功能不可用。</p>
+          <p>模型定价规则用于统计 API 调用费用，不影响模型判定功能。</p>
+        </div>
+      </section>
+    </div>
+  </div>
+</section>
+
+<section id="view-privacy" class="view page" hidden>
+<div class="container container-narrow">
+    <div class="page-head">
+      <h1 class="page-title">隐私政策</h1>
+    </div>
+
+    <div class="privacy-doc">
+      <section>
+        <h2>适用范围与日期</h2>
+        <div class="doc-body">
+          <p>本政策适用于 Foxus 0.1.0 版本。</p>
+          <p>生效日期：2026-12-14。</p>
+        </div>
+      </section>
+      <section>
+        <h2>数据采集</h2>
+        <div class="doc-body">
+          <p>Foxus 在本机采集以下信息，用于活动识别、判定及时间线生成：</p>
+          <ul>
+            <li>前台窗口的进程名、窗口标题及停留时长；</li>
+            <li>判定触发时读取的窗口画面文本；</li>
+            <li>浏览器页面的 URL、标题及正文（由浏览器扩展读取）；</li>
+            <li>用户设置，包括专注目标、黑白名单、模型配置及用量记录。</li>
+          </ul>
+        </div>
+      </section>
+      <section>
+        <h2>数据存储</h2>
+        <div class="doc-body">
+          <p>上述数据均保存在本机数据目录。</p>
+        </div>
+      </section>
+      <section>
+        <h2>AI 判定与第三方服务</h2>
+        <div class="doc-body">
+          <p>启用 AI 判定后，系统会将必要的窗口或页面文本、专注目标及判定上下文发送至用户配置的模型接口。</p>
+          <p>Foxus 不运营云端服务，不代收或转发上述数据至其他地址。相关数据由模型服务商按照其自身隐私政策进行处理。</p>
+          <p>安装包由 GitHub 提供下载。</p>
+        </div>
+      </section>
+      <section>
+        <h2>浏览器扩展权限</h2>
+        <div class="doc-body">
+          <p>浏览器扩展需要读取用户访问的网页内容及标签页状态，以执行页面判定与拦截功能。</p>
+          <p>扩展仅在浏览器运行期间工作，不读取与活动判定无关的本地文件。</p>
+        </div>
+      </section>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer class="site-footer">
+  <div class="container footer-inner">
+    <div class="footer-id">
+      <span class="footer-name">Foxus</span>
+      <span class="footer-copy">© 2026</span>
+    </div>
+    <div class="footer-links">
+      <span class="footer-label">问题反馈</span>
+      <a href="https://github.com/DuoduoQian-Byte/Foxus/issues" data-issues-link target="_blank" rel="noopener noreferrer">GitHub Issues</a>
+      <a href="mailto:duoduoqian_byte@163.com">duoduoqian_byte@163.com</a>
+      <a href="https://github.com/DuoduoQian-Byte/Foxus/blob/HEAD/LICENSE" data-license-link target="_blank" rel="noopener noreferrer">MIT License</a>
+    </div>
+  </div>
+</footer>
+
+<script src="./assets/site.js"></script>
+</body>
+</html>

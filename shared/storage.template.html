@@ -1,0 +1,455 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Foxus · 存储与台账</title>
+<link rel="stylesheet" href="/styles/tokens.css">
+<link rel="stylesheet" href="/styles/components.css">
+<script src="/js/refresh-toast.js"></script>
+<style>
+  /* 版式取自用户 2026-12-08 给的设计稿；颜色与字号全部走 tokens.css。
+     外壳（侧栏 / 顶栏 / 版本行）由外层时间线页提供，本页只画内容区。 */
+  *, *::before, *::after { -webkit-user-select: text; user-select: text; }
+  *{box-sizing:border-box}
+  /* 常驻滚动条槽：结果多时出现滚动条、空结果时消失，若不留槽，内容区宽度会跳 15px，
+     百分比列宽与指标卡随之重排（2026-12-08 用户报的“空结果页抖动”）。 */
+  html{scrollbar-gutter:stable; height:100%}
+  /* 2026-12-08 用户定：整页不滚 —— 筛选条常驻，只有分组明细区内部滚动，
+     组头和表头吸顶。 */
+  body{margin:0; height:100%; overflow:hidden; display:flex; flex-direction:column;
+       background:var(--bg); color:var(--fg);
+       font:var(--t-3)/1.6 var(--font-sans)}
+  .page-head{flex:none}
+  .page-main{flex:1; min-height:0; display:flex; flex-direction:column; padding-bottom:12px}
+  /* 大卡片容器（2026-12-08）：与变量总表等子页一致，整页内容收进一张卡片；
+     内部滚动仍由 .groups-scroll 承担。 */
+  .page-main > .card{flex:1; min-height:0; display:flex; flex-direction:column;
+                     padding:14px var(--sp-4) 12px; margin-bottom:0}
+  .page-main .lead{margin-bottom:10px}
+  .lead, #aliveBox, #staleBox, .kpi-grid, .filter-bar{flex:none}
+  .kpi-grid{margin-bottom:10px}
+  .filter-bar{margin-bottom:10px}
+  .tabular{font-variant-numeric:tabular-nums}
+
+  /* 外壳心跳条：底色与左色条来自 .notice，这里只补布局与刷新按钮 */
+  .alive-row{display:flex; align-items:flex-start; justify-content:space-between; gap:var(--sp-3)}
+  .alive-main{min-width:0}
+  .alive-title-row{display:flex; align-items:center; gap:var(--sp-2); flex-wrap:wrap}
+  .notice .w{color:var(--dim); font-size:var(--t-3)}
+  .notice p{margin:6px 0 0; font-size:var(--t-3); line-height:1.7}
+  .notice p.alive-guide{color:var(--dim)}   /* 第三行「怎么办」，比正文弱一档 */
+
+  /* 五项指标 */
+  .kpi-grid{display:grid; grid-template-columns:repeat(5, minmax(0, 1fr));
+            gap:var(--sp-2); margin-bottom:var(--sp-4)}
+  @media (max-width:1024px){ .kpi-grid{grid-template-columns:repeat(3, minmax(0, 1fr))} }
+  @media (max-width:640px){ .kpi-grid{grid-template-columns:repeat(2, minmax(0, 1fr))} }
+  .kpi-card{background:var(--panel); border:1px solid var(--line); border-radius:var(--r-lg);
+            padding:5px 12px; display:flex; flex-direction:column; justify-content:center;
+            min-height:40px}
+  .kpi-value{font-size:var(--t-6); font-weight:700; color:var(--fg);
+             letter-spacing:-.015em; line-height:1.25; font-variant-numeric:tabular-nums}
+  .kpi-label{margin-top:1px; font-size:var(--t-3); color:var(--dim)}
+
+  /* 搜索命中高亮：与变量总表同一套（.hl） */
+  .hl{background:color-mix(in srgb, var(--accent) 28%, transparent); color:var(--fg); border-radius:2px}
+
+  /* 骨架（2026-12-08）：只画尺寸与文字行同高的灰条，数据回来后就地替换。
+     灰条放在与正文相同的块级结构里，行高由 line-height 撑出，所以骨架与成品
+     的组件高度、相对位置一致，不会出现“读取中 → 表格”的整页跳变。 */
+  .skb{display:inline-block; height:.85em; border-radius:3px;
+       background:var(--line-strong); vertical-align:middle}
+  /* 骨架防闪（2026-12-08 用户定）：灰条先摆好但藏着，数据在阈值内回来就永远不出现；
+     超过阈值仍未回来才亮出来（计时器见 renderSkeleton / skHold）。 */
+  .sk-wait .skb{visibility:hidden}
+  .skel{pointer-events:none}
+
+  /* 筛选条 */
+  .filter-bar{display:flex; align-items:center; justify-content:space-between; gap:var(--sp-2);
+              flex-wrap:wrap; background:var(--panel); border:1px solid var(--line);
+              border-radius:var(--r-md); padding:7px 10px; margin-bottom:var(--sp-4)}
+  .filter-chips{display:flex; align-items:center; gap:4px; flex-wrap:wrap}
+  .filter-chip{padding:4px 8px; border-radius:var(--r-sm); border:1px solid var(--line);
+               background:var(--input); color:var(--text2);
+               font:500 var(--t-3)/1.4 var(--font-sans); cursor:pointer;
+               transition:border-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease)}
+  .filter-chip:hover{border-color:var(--line-strong); color:var(--fg)}
+  .filter-chip.active{background:var(--accent); border-color:var(--accent); color:var(--accent-fg)}
+  .filter-controls{display:flex; align-items:center; gap:6px; flex-wrap:wrap}
+  .filter-input{height:26px; padding:0 8px; border-radius:var(--r-sm);
+    border:1px solid var(--line-strong); background:var(--panel); color:var(--fg);
+    font:var(--t-3)/1 var(--font-sans); outline:none}
+  .filter-input:hover{border-color:var(--dim)}
+  .filter-input:focus{border-color:var(--accent)}
+  .filter-input{width:190px}
+
+  /* 分组卡片 */
+  .groups-scroll{flex:1; min-height:0; overflow-y:auto; scrollbar-gutter:stable}
+  .group-card{background:var(--panel); border:1px solid var(--line); border-radius:var(--r-lg);
+              margin-bottom:10px}
+  .group-head{position:sticky; top:0; z-index:2;
+              display:flex; align-items:center; justify-content:space-between; gap:10px;
+              padding:6px 10px; border-bottom:1px solid var(--line);
+              background-color:var(--panel);
+              background-image:linear-gradient(var(--tint), var(--tint));
+              border-radius:var(--r-lg) var(--r-lg) 0 0;
+              box-shadow:inset 0 -1px 0 var(--line)}
+  .group-title-wrap{display:flex; align-items:center; gap:6px; flex-wrap:wrap}
+  .group-title{margin:0; font-size:var(--t-4); font-weight:600; color:var(--fg)}
+  .group-tag{font-size:var(--t-3); padding:1px 7px; border-radius:var(--r-sm);
+             background:var(--input); color:var(--dim); border:1px solid var(--line)}
+  .group-size{font-size:var(--t-3); font-weight:600; color:var(--text2);
+              font-variant-numeric:tabular-nums; white-space:nowrap}
+
+  /* 表格（吸顶：表头贴在所属分组头下沿；分组头高度随字号档位变化，用 token 推算）。
+     字体 / 留白 / 表头样式统一走 components.css 的 .table（2026-12-08）；
+     这里只保留吸顶位置、固定列宽与单元格断行。 */
+  .table-wrap{width:100%; overflow:visible}
+  .ledger-table{width:100%; border-collapse:collapse; table-layout:fixed}
+  .ledger-table thead th{position:sticky; top:calc(var(--t-4) * 1.6 + 13px); z-index:1;
+    background-color:var(--panel);
+    background-image:linear-gradient(var(--tint), var(--tint));
+    box-shadow:inset 0 -1px 0 var(--line)}
+  .ledger-table tbody td{vertical-align:top; word-break:break-word}
+  .col-name{width:24%} .col-desc{width:42%} .col-policy{width:22%}
+  .col-size{width:12%; text-align:right}
+  /* 2026-12-08 用户定：列名一律在单元格里左对齐（数值仍右对齐）。 */
+  .ledger-table thead th.col-size{text-align:left}
+
+  .item-name{display:block; font-weight:600; color:var(--fg); margin-bottom:1px}
+  .item-path{display:block; font-family:var(--font-mono); font-size:var(--t-3);
+             color:var(--dim); word-break:break-all}
+  .life{font-size:var(--t-3); color:var(--dim)}
+  .life b{color:var(--text2); font-weight:500}
+  .size-cell{text-align:right; font-weight:600; color:var(--fg);
+             font-variant-numeric:tabular-nums; white-space:nowrap}
+
+  .foot{font-size:var(--t-3); color:var(--dim); margin-top:var(--sp-3); line-height:1.6;
+        border-top:1px solid var(--line); padding-top:var(--sp-2)}
+  .foot b{color:var(--text2)}
+
+  /* 嵌入开发者维护时：标题由外层给，整条页头都不画 */
+  body.embed .page-head{display:none}
+</style>
+{{include partials/font-scale.html}}
+</head>
+<body>
+{{include partials/light-class.html}}
+
+<header class="page-head">
+  <h1>存储与台账</h1>
+  <span class="built">__VERSIONS__　·　生成于 __BUILT__</span>
+</header>
+
+<main class="page-main">
+  <div class="card">
+ 
+  <div id="aliveBox"></div>
+  <div id="staleBox"></div>
+
+  <div class="kpi-grid">
+    <div class="kpi-card"><div class="kpi-value" id="mTotal">—</div><div class="kpi-label">合计占用</div></div>
+    <div class="kpi-card"><div class="kpi-value" id="mCount">—</div><div class="kpi-label">登记项数</div></div>
+    <div class="kpi-card"><div class="kpi-value" id="mGrowth">—</div><div class="kpi-label">近 30 天日均增长</div></div>
+    <div class="kpi-card"><div class="kpi-value" id="mBig">—</div><div class="kpi-label">单项 ≥10 MB</div></div>
+    <div class="kpi-card"><div class="kpi-value" id="mRet">—</div><div class="kpi-label">明细证据保留期</div></div>
+  </div>
+
+  <div class="filter-bar" aria-label="台账筛选">
+    <div class="filter-chips" id="moduleChips"></div>
+    <div class="filter-controls">
+      <input class="filter-input" type="search" id="searchInput" placeholder="全局搜索..." aria-label="全局搜索">
+    </div>
+  </div>
+
+  <div class="groups-scroll">
+    <div id="groupsBox"></div>
+    <div id="tailBox"></div>
+  </div>
+  </div>
+</main>
+
+<script src="/js/ui-kit.js"></script>
+<script>
+const { $, esc } = UIK;
+
+let DATA = null;
+let activeModule = '';          // 组名；空 = 全部
+let keyword = '';
+
+/** 命中高亮：命中的字包一层 .hl（与变量总表同一套）。 */
+function hlText(s, q){
+  const raw = String(s == null ? '' : s);
+  if(!q) return esc(raw);
+  const low = raw.toLowerCase(), ql = q.toLowerCase();
+  let out = '', i = 0;
+  while(i <= raw.length){
+    const k = low.indexOf(ql, i);
+    if(k < 0){ out += esc(raw.slice(i)); break; }
+    out += esc(raw.slice(i, k)) + '<span class="hl">' + esc(raw.slice(k, k + q.length)) + '</span>';
+    i = k + q.length;
+  }
+  return out;
+}
+
+function fmtBytes(n){
+  n = Number(n) || 0;
+  if(n >= 1024 * 1024 * 1024) return (n / 1024 / 1024 / 1024).toFixed(2) + ' GB';
+  if(n >= 1024 * 1024) return (n / 1024 / 1024).toFixed(n >= 10 * 1024 * 1024 ? 0 : 1) + ' MB';
+  if(n >= 1024) return Math.round(n / 1024) + ' KB';
+  return n + ' B';
+}
+
+/** 一行的可搜范围：整行所有看得见的数据。 */
+function matchSearch(r, kw){
+  if(!kw) return true;
+  const q = kw.toLowerCase();
+  return [r.name, r.rel, r.desc, r.keep,
+          fmtBytes(r.bytes), r.impact]
+    .join(' ').toLowerCase().includes(q);
+}
+
+/**
+ * 外壳心跳（2026-11-10 从判定详情页搬来；2026-12-10 改三态）。
+ * ⚠ 它比任何一本账都重要：外壳一停，窗口判定 / 遮罩 / 上报全停，而**抽样还在跑**
+ *   （那一档在服务进程里）—— 界面上一片正常，只有回到记录里才发现桌面判定断了几小时。
+ *   心跳 30 秒一次，90 秒内算活着（留足休眠唤醒的余量）。
+ * ⚠ 三态（2026-12-10 用户定）：
+ *   · 从未收到心跳（只跑本地服务 / 源码运行）→ 中性说明，不是故障；
+ *   · 曾连接、现已超时 → 红色告警（外壳卡死或被结束，是真异常）；
+ *   · 正常 → 绿色。
+ */
+function renderAlive(at){
+  const gap = at ? Date.now() - at : null;
+  const alive = gap != null && gap < 90 * 1000;
+  let kind = '', title, meta = '', body, guide = '';
+  if(!at){
+    title = '桌面判定未启用';
+    body = '当前仅运行本地服务，内容抽样与时间线功能可用，窗口判定与遮罩功能不可用。';
+    guide = '启动 Foxus 桌面程序以启用窗口判定与遮罩功能。';
+  }else if(alive){
+    kind = 'ok';
+    title = '桌面判定运行中';
+    meta = '最近心跳 ' + Math.round(gap / 1000) + ' 秒前';
+    body = '窗口判定、遮罩与上报功能正常运行。';
+  }else{
+    kind = 'bad';
+    title = '桌面判定已停止';
+    meta = '最近心跳 ' + Math.round(gap / 1000) + ' 秒前';
+    body = '窗口判定、遮罩与上报已中断。内容抽样仍会产生记录，但不再生成窗口判定记录。';
+    guide = '通常会在 30 秒内自动恢复。若长时间未恢复，请重新启动 Foxus。';
+  }
+  $('aliveBox').innerHTML = '<div class="notice' + (kind ? ' ' + kind : '') + '">'
+    + '<div class="alive-row"><div class="alive-main">'
+    + '<div class="alive-title-row"><b>' + title + '</b>'
+    + (meta ? '<span class="w mono">' + meta + '</span>' : '') + '</div>'
+    + '<p>' + body + '</p>'
+    + (guide ? '<p class="alive-guide">' + guide + '</p>' : '')
+    + '</div>'
+    + '<button class="refresh-ico" type="button" id="reload" title="每24h自动刷新" aria-label="每24h自动刷新">↻</button>'
+    + '</div></div>';
+  $('reload').addEventListener('click', doReload);
+}
+
+/**
+ * 旧安装目录提示（2026-12-14）：改目录安装后旧目录仍留着 Foxus.exe 时显示。
+ * 只提示不删除 —— 删除安装目录由用户手动处理。确认过的路径不再提示；
+ * 出现新的旧目录时再次显示。
+ */
+function renderStaleInstalls(list){
+  const box = $('staleBox');
+  if(!box) return;
+  const paths = Array.isArray(list) ? list.filter(x => typeof x === 'string' && x) : [];
+  if(!paths.length){ box.innerHTML = ''; return; }
+  let acked = [];
+  try{ acked = JSON.parse(localStorage.getItem('fc-stale-install-ack') || '[]'); }catch(e){ acked = []; }
+  if(!Array.isArray(acked)) acked = [];
+  const fresh = paths.filter(p => !acked.includes(p));
+  if(!fresh.length){ box.innerHTML = ''; return; }
+  box.innerHTML = '<div class="notice warn"><div class="alive-row"><div class="alive-main">'
+    + '<div class="alive-title-row"><b>发现旧安装目录</b></div>'
+    + '<p>以下目录仍有 Foxus.exe，可能是改目录安装前的旧版本。当前版本不从这里运行，可手动删除：</p>'
+    + fresh.map(p => '<p class="item-path">' + esc(p) + '</p>').join('')
+    + '</div><button class="btn" type="button" id="staleAck">知道了</button></div></div>';
+  $('staleAck').addEventListener('click', () => {
+    try{
+      localStorage.setItem('fc-stale-install-ack',
+        JSON.stringify(Array.from(new Set(acked.concat(fresh)))));
+    }catch(e){ /* 存储不可用时本次仍可关闭 */ }
+    box.innerHTML = '';
+  });
+}
+
+function buildChips(groups){  if(activeModule && !groups.some(g => g.name === activeModule)) activeModule = '';
+  $('moduleChips').innerHTML = groups.map(g =>
+    '<button type="button" class="filter-chip' + (g.name === activeModule ? ' active' : '') + '"'
+    + ' data-module="' + esc(g.name) + '" aria-pressed="' + (g.name === activeModule) + '">'
+    + esc(g.name) + '</button>').join('');
+  $('moduleChips').querySelectorAll('.filter-chip').forEach(chip => {
+    chip.addEventListener('click', () => {
+      const name = chip.getAttribute('data-module');
+      activeModule = activeModule === name ? '' : name;
+      buildChips(groups);
+      renderGroups();
+    });
+  });
+}
+
+function rowHtml(r, q){
+  return '<tr>'
+    + '<td class="col-name"><span class="item-name">' + hlText(r.name, q) + '</span>'
+    +   '<span class="item-path">' + hlText(r.rel, q) + '</span></td>'
+    + '<td class="col-desc">' + hlText(r.desc, q) + '</td>'
+    + '<td class="col-policy life"><b>' + hlText(r.keep, q) + '</b></td>'
+    + '<td class="col-size size-cell">' + hlText(fmtBytes(r.bytes), q) + '</td>'
+    + '</tr>';
+}
+
+/**
+ * 骨架（2026-12-08 用户定：先渲染骨架再填数据，骨架尺寸与组件位置必须和成品一致）。
+ * 做法：灰条放进与成品**完全相同的块级结构**里，行高仍由各自 line-height 撑出，
+ * 所以灰条不会把行压扁；数据回来后就地替换同尺寸节点，页面不再整块跳变。
+ * 10 行 = 第一组（Day Observer）的登记项数，首屏高度与成品对齐。
+ */
+const skb = (w) => '<span class="skb" style="width:' + w + '"></span>';
+const TABLE_HEAD = '<thead><tr>'
+  + '<th class="col-name">名称 / 路径</th><th class="col-desc">内容描述</th>'
+  + '<th class="col-policy">保留期</th>'
+  + '<th class="col-size">大小</th></tr></thead>';
+
+function skelRow(){
+  return '<tr>'
+    + '<td class="col-name"><span class="item-name">' + skb('64%') + '</span>'
+    +   '<span class="item-path">' + skb('84%') + '</span></td>'
+    + '<td class="col-desc">' + skb('88%') + '</td>'
+    + '<td class="col-policy life"><b>' + skb('86%') + '</b></td>'
+    + '<td class="col-size size-cell">' + skb('34px') + '</td>'
+    + '</tr>';
+}
+
+// 骨架防闪（2026-12-08 用户定）：数据 1000ms 内回来就永远看不到灰条。
+let skTimer = 0;
+function skHold(){
+  document.body.classList.add('sk-wait');
+  clearTimeout(skTimer);
+  skTimer = setTimeout(() => document.body.classList.remove('sk-wait'), 1000);
+}
+function skDone(){
+  clearTimeout(skTimer);
+  document.body.classList.remove('sk-wait');
+}
+
+function renderSkeleton(){
+  $('aliveBox').innerHTML = '<div class="notice"><div class="alive-row"><div class="alive-main">'
+    + '<div class="alive-title-row"><b>' + skb('132px') + '</b>'
+    +   '<span class="w mono">' + skb('96px') + '</span></div>'
+    + '<p>' + skb('62%') + '</p></div>'
+    + '<button class="refresh-ico" type="button" disabled aria-hidden="true">↻</button>'
+    + '</div></div>';
+
+  $('moduleChips').innerHTML = [72, 100, 98, 96].map(w =>
+    '<span class="filter-chip skel">' + skb(w + 'px') + '</span>').join('');
+
+  $('groupsBox').innerHTML = '<section class="group-card">'
+    + '<div class="group-head"><div class="group-title-wrap">'
+    +   '<h2 class="group-title">' + skb('110px') + '</h2>'
+    +   '<span class="group-tag">' + skb('78px') + '</span></div>'
+    +   '<span class="group-size">' + skb('58px') + '</span></div>'
+    + '<div class="table-wrap"><table class="table ledger-table">'
+    + TABLE_HEAD + '<tbody>' + Array.from({ length: 10 }, skelRow).join('') + '</tbody>'
+    + '</table></div></section>';
+  skHold();
+}
+
+function renderGroups(){
+  if(!DATA) return;
+  const kw = keyword.trim();
+  const groups = (DATA.groups || []).map(g => ({
+    ...g,
+    rows: g.rows.filter(r => matchSearch(r, kw)),
+  })).filter(g => g.rows.length && (!activeModule || g.name === activeModule));
+
+  if(!groups.length){
+    $('groupsBox').innerHTML = '<div class="card"><div class="empty">'
+      + '当前筛选条件下无匹配的存储登记项</div></div>';
+    return;
+  }
+
+  $('groupsBox').innerHTML = groups.map(g =>
+    '<section class="group-card" aria-label="' + esc(g.name) + ' 存储明细">'
+    + '<div class="group-head"><div class="group-title-wrap">'
+    +   '<h2 class="group-title">' + esc(g.name) + '</h2>'
+    +   '<span class="group-tag">' + esc(g.tag) + '</span></div>'
+    +   '<span class="group-size">约 ' + fmtBytes(g.bytes) + '</span></div>'
+    + '<div class="table-wrap"><table class="table ledger-table">'
+    + TABLE_HEAD + '<tbody>'
+    + g.rows.map(r => rowHtml(r, kw)).join('')
+    + '</tbody></table></div></section>').join('');
+}
+
+function render(d){
+  DATA = d;
+  skDone();
+  renderAlive(d.appAliveAt);
+  renderStaleInstalls(d.staleInstalls);
+  $('mTotal').textContent = fmtBytes(d.totals.bytes);
+  $('mCount').textContent = String(d.totals.count);
+  $('mGrowth').textContent = '~' + fmtBytes(d.totals.growth) + '/天';
+  $('mBig').textContent = String(d.totals.big);
+  $('mRet').textContent = d.totals.retentionDays || '—';
+
+  buildChips(d.groups || []);
+  renderGroups();
+
+
+}
+
+async function load(){
+  let d;
+  try{
+    d = await (await fetch('/api/storage')).json();
+  }catch(e){
+    renderAlive(null);
+    $('moduleChips').innerHTML = '';
+    $('tailBox').innerHTML = '';
+    $('groupsBox').innerHTML = '<div class="card"><div class="empty">本地服务连接失败。请重启 Foxus 后再试。</div></div>';
+    return false;
+  }
+  if(!d || d.error){
+    renderAlive(null);
+    $('moduleChips').innerHTML = '';
+    $('tailBox').innerHTML = '';
+    $('groupsBox').innerHTML = '<div class="card"><div class="empty">'
+      + esc((d && d.error) || '没读到存储数据') + '</div></div>';
+    return false;
+  }
+  render(d);
+  return true;
+}
+
+async function doReload(){
+  const ok = await load();
+  refreshToast(ok ? '台账已刷新 · ' + refreshTime() : '刷新异常，请稍后再试', !ok);
+}
+
+// 搜索：输入即筛（整行匹配 + 命中高亮）。中文输入法组字期间不重画。
+{
+  const qel = $('searchInput');
+  let composing = false;
+  const apply = () => { keyword = qel.value; renderGroups(); };
+  qel.addEventListener('compositionstart', () => { composing = true; });
+  qel.addEventListener('compositionend', () => { composing = false; apply(); });
+  qel.addEventListener('input', () => { if(!composing) apply(); });
+}
+
+// 嵌进开发者维护的 iframe（?embed=1）：外层已有标题，不再重复
+if(new URLSearchParams(location.search).get('embed') === '1') document.body.classList.add('embed');
+
+renderSkeleton();
+load();
+// 页面上的 tooltip 写的是「每24h自动刷新」：这里真的挂一个 24 小时定时器。
+setInterval(load, 24 * 60 * 60 * 1000);
+</script>
+</body>
+</html>

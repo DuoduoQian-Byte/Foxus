@@ -1,0 +1,1151 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy"
+      content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline' file:; img-src data:">
+<!--
+  遮罩界面 —— 2026-12-01 按定稿设计重排（f175）。
+
+  两块内容共用一张卡片：
+    · 拦截主卡：已拦截 + 理由 + 身份 + 警示条 + 临时放行 + 申诉入口 + 关闭/状态/错误
+    · 申诉卡：标题 + 警示条 + 诊断块 + 软件归属类别/内容性质/理由/截图 + 提交/取消 + 反馈/驳回
+  两块用 body.appealing 切换，遮罩本身不收。
+
+  ⚠ 不变的两条硬规矩：
+    1. 显示布只认 `mask:rect`（onRect）——它一定带着算好的位置；`mask:state` 只喂内容。
+    2. 每秒变化的只有状态行的倒计时文本，按钮/类别/截图这些 DOM 一律不重建。
+-->
+<style>
+  /* 配色自成一页（遮罩恒为深色、不经主界面的深浅切换）。
+     2026-12-09 深色统一：结构色与文字灰阶直接对齐 shared/styles/tokens.css 的深色档；
+     --dk-* 是共享倒计时样式（observers/browser/appeal-capture.js 的 CAP_CSS）用的那一组。 */
+  :root {
+    --bg: #0B1017;
+    --surface-card: #111822;
+    --surface-inset: #16202E;
+    --border-hairline: rgba(153, 209, 255, 0.12);
+    --border-strong: rgba(153, 209, 255, 0.24);
+    --text-primary: #EEF5FC;
+    --text-secondary: #B8CAE0;
+    --text-muted: #7F97B0;
+    --danger: #DC2626;
+    --danger-text: #F87171;
+    --danger-bg: rgba(248, 113, 113, 0.10);
+    --danger-border: rgba(248, 113, 113, 0.26);
+    --amber-text: #FBBF24;
+    --amber-bg: rgba(251, 191, 36, 0.08);
+    --amber-border: rgba(251, 191, 36, 0.22);
+    --ok-text: #34D399;
+    --ok-bg: rgba(52, 211, 153, 0.10);
+    --ok-border: rgba(52, 211, 153, 0.24);
+    --radius-card: 12px;
+    --radius-btn: 6px;
+    --radius-sm: 4px;
+    /* 共享倒计时样式用的令牌（与 observers/browser/content.js 的 --dk-* 同值） */
+    --dk-panel: #111822; --dk-input: #16202E; --dk-raise: #1C2A3B;
+    --dk-line: rgba(153,209,255,.12); --dk-line-strong: rgba(153,209,255,.24);
+    --dk-tint: rgba(153,209,255,.05);
+    --dk-fg: #EEF5FC; --dk-text2: #B8CAE0; --dk-dim: #7F97B0;
+    --dk-dim2: #6B8099; --dk-faint: #586E87;
+    --dk-accent: #99D1FF; --dk-ok: #34D399; --dk-bad: #F87171; --dk-warn: #FBBF24;
+    --dk-scrim: rgba(11,16,23,.98); --dk-scrim-soft: rgba(11,16,23,.72);
+  }
+
+  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); }
+  body {
+    font: 13px/1.5 system-ui, "Microsoft YaHei", sans-serif;
+    color: var(--text-primary);
+    -webkit-user-select: none;
+  }
+
+  /* 布：盖住被拦窗口那一块（窗口大小 = 被拦窗口，坐标由主进程发来） */
+  .patch {
+    position: fixed; inset: 0;
+    display: flex;
+    background: var(--dk-scrim);
+    padding: 16px;
+    overflow: auto;
+    box-sizing: border-box;
+    scrollbar-width: none;          /* 只留一层滚动，且隐身 */
+  }
+  .patch::-webkit-scrollbar { display: none; }
+  .patch.positioned {
+    inset: auto;
+    left: var(--px, 0px); top: var(--py, 0px);
+    width: var(--pw, 0px); height: var(--ph, 0px);
+  }
+
+  .blockcard {
+    margin: auto;                      /* 溢出时可滚动、平时居中 */
+    width: 100%;
+    max-width: 420px;
+    box-sizing: border-box;
+    background: var(--surface-card);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-card);
+    padding: 18px 20px;
+    box-shadow: 0 20px 40px rgba(0, 0, 0, 0.5);
+    display: flex;
+    flex-direction: column;
+    gap: 11px;
+  }
+  /* 申诉卡不再自己滚（否则窗口和卡片各一条滚动条）；滚动统一交给 .patch，且滚动条隐身 */
+  #appealCard { max-height: none; overflow: visible; }
+
+  body:not(.on) #mainCard,
+  body:not(.on) #appealCard { display: none; }
+  body.on:not(.appealing) #mainCard { display: flex; }
+  body.on.appealing #mainCard { display: none; }
+  body.on #appealCard { display: none; }
+  body.on.appealing #appealCard { display: flex; }
+
+  /* ── 头部 ── */
+  .card-header { display: flex; flex-direction: column; gap: 8px; }
+  .header-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .title-group { display: flex; align-items: center; gap: 8px; }
+  .status-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--danger-text); flex-shrink: 0; }
+  .card-title { font-size: 18px; font-weight: 600; color: var(--text-primary); letter-spacing: 0.01em; margin: 0; }
+  .env-pill {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 10.5px;
+    color: var(--text-secondary);
+    background: var(--surface-inset);
+    border: 1px solid var(--border-hairline);
+    border-radius: 4px;
+    padding: 1px 6px;
+  }
+  .reason-text {
+    font-size: 14px; line-height: 1.5; color: var(--text-primary); font-weight: 500; margin: 0;
+  }
+  .identity-line {
+    font-size: 11.5px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    color: var(--text-muted);
+    background: var(--surface-inset);
+    border: 1px solid var(--border-hairline);
+    border-radius: var(--radius-sm);
+    padding: 6px 10px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* ── 红色警示条（定稿：所有场景常驻） ── */
+  .close-notice {
+    display: flex; align-items: flex-start; gap: 8px;
+    padding: 9px 11px;
+    border-radius: var(--radius-sm);
+    background: var(--danger-bg);
+    border: 1px solid var(--danger-border);
+    color: var(--danger-text);
+    font-size: 12px; line-height: 1.45;
+  }
+  .close-notice svg { flex-shrink: 0; margin-top: 1px; }
+
+  /* ── 临时放行区 ── */
+  .release-section { display: flex; flex-direction: column; gap: 8px; }
+  .section-label { font-size: 11px; color: var(--text-muted); letter-spacing: 0.03em; }
+  .release-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+  .release-grid.cols-3 { grid-template-columns: repeat(3, 1fr); }
+  .btn-release {
+    background: var(--dk-raise);
+    border: 1px solid var(--border-hairline);
+    color: var(--text-secondary);
+    border-radius: var(--radius-btn);
+    padding: 9px 8px;
+    font-size: 12.5px; font-weight: 500;
+    font-family: inherit;
+    cursor: pointer;
+    transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .btn-release:hover:not(:disabled):not(.is-off) {
+    background: var(--dk-raise);
+    border-color: var(--border-strong);
+    color: var(--text-primary);
+  }
+  .btn-release:disabled,
+  .btn-release.is-off { opacity: 0.34; cursor: not-allowed; }
+
+  /* ── 申诉入口 ── */
+  .appeal-row { display: flex; justify-content: center; padding-top: 2px; }
+  .btn-appeal-link {
+    background: transparent; border: none;
+    color: var(--text-muted);
+    font-family: inherit; font-size: 12px;
+    padding: 4px 8px; border-radius: var(--radius-sm);
+    cursor: pointer;
+    display: inline-flex; align-items: center; gap: 5px;
+    transition: color 0.14s ease, background 0.14s ease;
+  }
+  .btn-appeal-link:hover { color: var(--text-primary); background: var(--dk-raise); }
+  .btn-appeal-link svg { flex-shrink: 0; }
+
+  /* ── 底部：关闭 / 状态 / 错误 ── */
+  .footer-action-group {
+    border-top: 1px solid var(--border-hairline);
+    padding-top: 14px;
+    display: flex; flex-direction: column; gap: 10px;
+  }
+  .footer-action-group.is-hidden { display: none; }
+  .btn-close-primary {
+    width: 100%;
+    background: var(--dk-accent);
+    border: 1px solid var(--dk-accent);
+    color: #002244;
+    border-radius: var(--radius-btn);
+    padding: 10px 14px;
+    font-family: inherit; font-size: 13.5px; font-weight: 600;
+    cursor: pointer;
+    transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+  }
+  .btn-close-primary:hover { background: var(--danger); border-color: var(--danger); color: var(--text-primary); }
+
+  .status-line { font-size: 12px; line-height: 1.45; color: var(--text-secondary); text-align: center; }
+  .status-line:empty { display: none; }
+  .status-line.is-red {
+    color: var(--danger-text);
+    background: var(--danger-bg);
+    border: 1px solid var(--danger-border);
+    border-radius: var(--radius-sm);
+    padding: 8px 10px;
+    text-align: left;
+  }
+  .status-line .timer-num {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    color: var(--text-primary); font-weight: 600;
+  }
+  .err-line { font-size: 12px; color: var(--danger-text); text-align: center; }
+  .err-line:empty { display: none; }
+
+  /* ── 申诉卡 ── */
+  /* 截图倒计时期间（2026-12-02 按设计稿）：申诉卡**留着**，表单一整块藏起来，
+     只留头部（标题换成「屏幕截图倒计时」+ 返回）、诊断块和倒计时卡。 */
+  body.on.appealing.capturing #appealCard > .field,
+  body.on.appealing.capturing #appealCard > .action-bar,
+  body.on.appealing.capturing #appealCard > .feedback,
+  body.on.appealing.capturing #appealCard > .reject-panel { display: none; }
+  body.on.appealing.capturing .appeal-header .status-dot { background: var(--amber-text); }
+  .appeal-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .appeal-title { font-size: 16px; font-weight: 600; color: var(--text-primary); margin: 0; }
+
+  .diag-grid {
+    display: grid; grid-template-columns: 1fr auto; gap: 6px 12px;
+    background: var(--surface-inset);
+    border: 1px solid var(--border-hairline);
+    border-radius: 6px;
+    padding: 8px 10px;
+    font-size: 11.5px;
+  }
+  .diag-target {
+    grid-column: 1 / -1;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    color: var(--text-secondary);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    padding-bottom: 5px;
+    border-bottom: 1px solid var(--border-hairline);
+    cursor: default;
+  }
+  .diag-reason {
+    color: var(--text-secondary);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .diag-metrics {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    color: var(--text-secondary); white-space: nowrap;
+  }
+  .diag-metrics:empty { display: none; }
+  .diag-metrics span { color: var(--text-muted); margin-right: 3px; }
+
+  .field { display: flex; flex-direction: column; gap: 5px; }
+  .field-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+  .field-label { font-size: 12px; font-weight: 500; color: var(--text-secondary); }
+  .req { color: var(--danger); margin-left: 2px; }
+  .field-note { font-size: 11px; color: var(--text-muted); line-height: 1.4; }
+  .field-note:empty { display: none; }
+  .field-note.is-deny { color: var(--danger-text); white-space: pre-line; }
+
+  .pill-row { display: flex; flex-wrap: wrap; gap: 6px; }
+  .pill {
+    background: var(--dk-raise);
+    border: 1px solid var(--border-hairline);
+    color: var(--text-secondary);
+    border-radius: 5px;
+    padding: 5px 9px;
+    font-family: inherit; font-size: 11.5px;
+    cursor: pointer;
+    transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+  }
+  .pill:hover:not(.is-off) { background: var(--dk-raise); color: var(--text-primary); }
+  .pill.active {
+    background: var(--dk-accent); color: #002244;
+    border-color: var(--dk-accent); font-weight: 600;
+  }
+  .pill.is-off { opacity: 0.34; text-decoration: line-through; cursor: not-allowed; }
+
+  .textarea-wrap { position: relative; }
+  .appeal-textarea {
+    width: 100%; box-sizing: border-box; min-height: 64px;
+    background: var(--surface-inset);
+    border: 1px solid var(--border-hairline);
+    border-radius: var(--radius-btn);
+    padding: 7px 10px 20px;
+    color: var(--text-primary);
+    font-family: inherit; font-size: 12px; line-height: 1.45;
+    resize: vertical; outline: none;
+    -webkit-user-select: text;   /* 全局关掉了选中，这里要开回来，不然打不了字 */
+  }
+  .appeal-textarea:focus { border-color: var(--border-strong); }
+  .counter {
+    position: absolute; right: 8px; bottom: 5px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 10.5px; color: var(--text-muted);
+  }
+
+  .shot-bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .btn-mini {
+    background: var(--dk-raise);
+    border: 1px solid var(--border-hairline);
+    color: var(--text-secondary);
+    border-radius: 5px;
+    padding: 4px 9px;
+    font-family: inherit; font-size: 11.5px;
+    cursor: pointer;
+    transition: background 0.14s ease, color 0.14s ease;
+  }
+  .btn-mini:hover:not(.is-off) { background: var(--dk-raise); color: var(--text-primary); }
+  .btn-mini.is-off { opacity: 0.36; cursor: not-allowed; }
+  .thumb-chip {
+    display: none;
+    align-items: center; justify-content: space-between; gap: 8px;
+    background: var(--ok-bg);
+    border: 1px solid var(--ok-border);
+    color: var(--ok-text);
+    border-radius: 5px;
+    padding: 5px 9px;
+    font-size: 11.5px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  }
+  .thumb-chip.on { display: flex; }
+  .thumb-del { cursor: pointer; text-decoration: underline; flex-shrink: 0; }
+  .appealthumb {
+    max-width: 100%; max-height: 150px; margin-top: 2px;
+    border-radius: 6px; border: 1px solid var(--border-hairline);
+    display: none;
+  }
+  .appealthumb.on { display: block; }
+
+  .action-bar { display: flex; align-items: center; gap: 8px; padding-top: 4px; }
+  .btn-submit {
+    background: var(--dk-accent); color: #002244;
+    border: 1px solid var(--dk-accent);
+    border-radius: var(--radius-btn);
+    padding: 7px 14px;
+    font-family: inherit; font-size: 12px; font-weight: 600;
+    cursor: pointer;
+    transition: background 0.14s ease;
+  }
+  .btn-submit:hover:not(.is-off) { background: #B8E0FF; }
+  .btn-submit.is-off { opacity: 0.36; cursor: not-allowed; }
+  .btn-cancel {
+    background: transparent;
+    border: 1px solid var(--border-hairline);
+    color: var(--text-secondary);
+    border-radius: var(--radius-btn);
+    padding: 7px 12px;
+    font-family: inherit; font-size: 12px;
+    cursor: pointer;
+  }
+  .btn-cancel:hover { color: var(--text-primary); border-color: var(--border-strong); }
+
+  .feedback { display: none; font-size: 11.5px; line-height: 1.45; padding: 7px 10px; border-radius: 6px; border: 1px solid transparent; white-space: pre-line; }
+  .feedback.on { display: block; }
+  .feedback.tone-muted { color: var(--text-secondary); background: var(--dk-raise); border-color: var(--border-hairline); }
+  .feedback.tone-ok { color: var(--ok-text); background: var(--ok-bg); border-color: var(--ok-border); }
+  .feedback.tone-warn { color: var(--amber-text); background: var(--amber-bg); border-color: var(--amber-border); }
+  .feedback.tone-err { color: var(--danger-text); background: var(--danger-bg); border-color: var(--danger-border); }
+
+  .reject-panel {
+    display: none;
+    background: var(--danger-bg);
+    border: 1px solid var(--danger-border);
+    border-radius: 6px;
+    padding: 10px 11px;
+    flex-direction: column; gap: 4px;
+    font-size: 11.5px; line-height: 1.5; color: var(--text-secondary);
+    white-space: pre-line;
+  }
+  .reject-panel.on { display: flex; }
+  .reject-panel .reject-why { color: var(--danger-text); }
+
+  /* ── Tooltip（唯一一种，身份行/类别/截图共用） ── */
+  .tooltip-bubble {
+    position: fixed; z-index: 10;
+    max-width: 280px;
+    padding: 7px 9px;
+    border-radius: 6px;
+    background: var(--surface-card);
+    border: 1px solid var(--border-strong);
+    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.65);
+    color: var(--text-primary);
+    font-size: 11.5px; line-height: 1.45;
+    white-space: pre-line;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.12s ease;
+  }
+  .tooltip-bubble.visible { opacity: 1; }
+
+  /* ── 额度耗尽弹窗（2026-12-09）：压在遮罩之上，样式沿用本页卡片 ── */
+  .capbox { position: fixed; inset: 0; z-index: 20; display: flex; align-items: center;
+    justify-content: center; background: var(--dk-scrim-soft); padding: 16px; box-sizing: border-box; }
+  .capbox[hidden] { display: none; }
+  .capcard { width: 100%; max-width: 380px; box-sizing: border-box; background: var(--surface-card);
+    border: 1px solid var(--border-strong); border-radius: var(--radius-card);
+    padding: 18px 20px; box-shadow: 0 20px 40px rgba(0, 0, 0, 0.5);
+    display: flex; flex-direction: column; gap: 10px; }
+  .cap-hd { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .cap-title { margin: 0; font-size: 16px; font-weight: 600; color: var(--text-primary); }
+  .cap-x { background: none; border: none; color: var(--text-muted); font-size: 18px; line-height: 1;
+    cursor: pointer; padding: 0 4px; }
+  .cap-x:hover { color: var(--text-primary); }
+  .cap-body { margin: 0; font-size: 12.5px; line-height: 1.6; color: var(--text-secondary); }
+  .cap-ft { display: flex; justify-content: flex-end; padding-top: 2px; }
+  .cap-btn { background: var(--dk-accent); color: #002244; border: 1px solid var(--dk-accent);
+    border-radius: var(--radius-btn); padding: 7px 14px; font: inherit; font-size: 12px;
+    font-weight: 600; cursor: pointer; }
+  .cap-btn:hover { background: #B8E0FF; }
+</style>
+</head>
+<body>
+  <div class="patch" id="patch">
+
+    <!-- ══ 拦截主卡 ══ -->
+    <div class="blockcard" id="mainCard">
+      <div class="card-header">
+        <div class="header-top">
+          <div class="title-group">
+            <span class="status-dot"></span>
+            <h1 class="card-title">已拦截</h1>
+          </div>
+          <span class="env-pill">DESKTOP</span>
+        </div>
+        <p class="reason-text" id="reason"></p>
+        <div class="identity-line" id="identity"></div>
+      </div>
+
+      <div class="close-notice">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="12" cy="12" r="10"></circle>
+          <line x1="12" y1="8" x2="12" y2="12"></line>
+          <line x1="12" y1="16" x2="12.01" y2="16"></line>
+        </svg>
+        <span class="close-notice-text">请关闭当前窗口</span>
+      </div>
+
+      <div class="release-section">
+        <div class="section-label">临时放行</div>
+        <div class="release-grid" id="btns"></div>
+      </div>
+
+      <div class="appeal-row">
+        <button class="btn-appeal-link" id="appealBtn">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+            <circle cx="12" cy="12" r="10"></circle>
+            <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"></path>
+            <line x1="12" y1="17" x2="12.01" y2="17"></line>
+          </svg>
+          <span>判定有误？发起申诉</span>
+        </button>
+      </div>
+
+      <div class="footer-action-group" id="footerGroup">
+        <button class="btn-close-primary" id="closeTarget">关闭这个窗口</button>
+        <div class="status-line" id="statusline"></div>
+        <div class="err-line" id="err"></div>
+      </div>
+    </div>
+
+    <!-- ══ 申诉卡 ══ -->
+    <div class="blockcard" id="appealCard">
+      <div class="appeal-header">
+        <div class="title-group">
+          <span class="status-dot"></span>
+          <h2 class="appeal-title" id="ap_title">申诉：纠正当前判定</h2>
+        </div>
+        <span class="env-pill">DESKTOP</span>
+      </div>
+
+      <div class="diag-grid">
+        <div class="diag-target" id="ap_now"></div>
+        <div class="diag-reason" id="ap_conclusion"></div>
+        <div class="diag-metrics" id="ap_metrics"></div>
+      </div>
+
+      <!-- 倒计时阶段（2026-12-02 按设计稿）：由 shared 的 appeal-capture.js 现填，
+           放在诊断块下面；截屏期间表单整体藏起来 -->
+      <div id="capbarHost"></div>
+
+      <div class="field" id="catField">
+        <div class="field-head">
+          <span class="field-label">① 软件归属类别<span class="req">*</span></span>
+        </div>
+        <div class="pill-row" id="ap_cats"></div>
+        <div class="field-note" id="ap_catwarn"></div>
+      </div>
+
+      <div class="field">
+        <div class="field-head">
+          <span class="field-label" id="natureLabel">② 此刻内容性质<span class="req">*</span></span>
+        </div>
+        <div class="pill-row" id="ap_kinds">
+          <button class="pill" data-v="focus">非分心内容</button>
+          <button class="pill" data-v="distract">分心内容</button>
+        </div>
+      </div>
+
+      <div class="field">
+        <div class="field-head">
+          <span class="field-label" id="reasonLabel">③ 申诉理由<span class="req">*</span></span>
+        </div>
+        <div class="textarea-wrap">
+          <textarea id="ap_note" class="appeal-textarea" rows="3" maxlength="200" spellcheck="false"
+                    placeholder="例如：查阅导师学术会议通知，非分心内容"></textarea>
+          <span class="counter" id="ap_count">0 / 200</span>
+        </div>
+      </div>
+
+      <div class="field">
+        <div class="field-head">
+          <span class="field-label" id="shotLabel">④ 证据截图</span>
+        </div>
+        <div class="shot-bar">
+          <button class="btn-mini" id="ap_cap">截图</button>
+          <button class="btn-mini" id="ap_pickfile">本地图片</button>
+          <input type="file" id="ap_file" accept="image/png,image/jpeg,image/webp" style="display:none">
+        </div>
+        <div class="thumb-chip" id="ap_thumbwrap">
+          <span id="ap_thumbsrc"></span>
+          <span class="thumb-del" id="ap_clear">移除</span>
+        </div>
+        <img class="appealthumb" id="ap_thumb" alt="">
+      </div>
+
+      <div class="action-bar">
+        <button class="btn-submit" id="ap_send">提交</button>
+        <button class="btn-cancel" id="ap_cancel">取消</button>
+      </div>
+
+      <div class="feedback" id="ap_msg"></div>
+
+      <div class="reject-panel" id="ap_reject">
+        <div class="reject-why" id="ap_reject_why"></div>
+        <div id="ap_reject_shot" hidden>本次未附带截图；补充当时画面截图后重试更利于裁决。</div>
+        <div>如需临时使用，请先取消申诉，再选择「临时放行」。</div>
+      </div>
+    </div>
+
+    <div class="tooltip-bubble" id="uiTooltip" role="tooltip"></div>
+  </div>
+
+  <!-- 额度耗尽弹窗：标题/正文/按钮全部取自服务端返回的 dialog，三端同一份原文 -->
+  <div class="capbox" id="capbox" hidden>
+    <div class="capcard" role="dialog" aria-modal="true" aria-labelledby="cap_title">
+      <div class="cap-hd">
+        <h2 class="cap-title" id="cap_title"></h2>
+        <button class="cap-x" type="button" id="cap_x" aria-label="关闭">×</button>
+      </div>
+      <p class="cap-body" id="cap_body"></p>
+      <div class="cap-ft"><button class="cap-btn" type="button" id="cap_ok"></button></div>
+    </div>
+  </div>
+
+<script src="../observers/browser/appeal-capture.js"></script>
+<script>
+  const $ = id => document.getElementById(id);
+
+  // ── 额度耗尽弹窗（2026-12-09）─────────────────────────────────────
+  function showAppealCap(dialog) {
+    const dlg = dialog || {};
+    $('cap_title').textContent = dlg.title || '';
+    $('cap_body').textContent = dlg.body || '';
+    $('cap_ok').textContent = dlg.button || '';
+    $('capbox').hidden = false;
+  }
+  function closeAppealCap() { $('capbox').hidden = true; }
+  $('cap_x').addEventListener('click', closeAppealCap);
+  $('capbox').addEventListener('click', e => {
+    if (e.target === $('capbox')) closeAppealCap();
+  });
+  $('cap_ok').addEventListener('click', async () => {
+    closeAppealCap();
+    try { await window.focusPass.openLimits(); } catch { /* 主进程没接上也不卡遮罩 */ }
+  });
+
+  // 倒计时条与文案是**两端共用**的（observers/browser/appeal-capture.js）
+  const AC = window.FocusAppealCapture;
+  if (!AC) throw new Error('appeal-capture.js 没加载');
+  $('capbarHost').innerHTML = AC.capBarHtml();
+  {
+    const st = document.createElement('style');
+    st.textContent = AC.CAP_CSS;
+    document.head.appendChild(st);
+  }
+  const capbarEl = document.querySelector('#capbarHost .capbar');
+  const capnumEl = capbarEl.querySelector('.capnum');
+  const capfillEl = capbarEl.querySelector('.capfill');
+  const capNowEl = capbarEl.querySelector('[data-cap="now"]');
+  const capStopEl = capbarEl.querySelector('[data-cap="stop"]');
+
+  let state = { target: '', used: {}, kinds: [], cat: '', reason: '', rule: '',
+                app: '', cls: '', title: '', d: null, c: null, limits: null,
+                quotaErr: false, coolLeftS: 0, key: '' };
+  let appealShown = false;
+  let capturedImage = '';        // 这一次申诉带着的那张图（data URL）
+  let capturedName = '';         // 缩略图行上显示的名字
+  let capTriedKey = '';          // 这一次拦截已经用过「截图」的窗口键
+  let selectedCat = '';          // work | neutral | entertainment
+  let selectedNature = '';       // focus | distract
+  // 内容性质互斥（2026-12-01，与网页端同一条规矩、同一句话）：
+  // 选「分心内容」等于承认该拦，没有可申诉的内容 —— 提交按钮置灰。
+  const SELF_DENY_MSG = '申诉内容性质不得与判定内容性质相同';
+  // 截图相关提示（2026-12-02 用户定稿）
+  const CAP_MSG = {
+    switched: '截图失败：当前活动窗口已切换，目标区域非被拦截窗口。',
+    closed: '截图失败：被拦截窗口已关闭或最小化，无法截取有效证据。',
+    'no-picture': '截图失败：未取到画面。请关闭页面后重进，重试截图，或改用「本地图片」。',
+    used: '本页面申诉已耗尽截图机会。',
+    'deny-app': '该程序在「禁止截图的程序」名单中，不截取画面。',
+  };
+  let submitting = false;
+
+  // ══════════════════════════════════════════════════════════════════
+  //  Tooltip（唯一一种）
+  // ══════════════════════════════════════════════════════════════════
+  const tipEl = $('uiTooltip');
+  function showTip(el) {
+    const t = el.getAttribute('data-tip');
+    if (!t) return;
+    tipEl.textContent = t;
+    tipEl.classList.add('visible');
+    const r = el.getBoundingClientRect();
+    const tr = tipEl.getBoundingClientRect();
+    tipEl.style.left = Math.max(8, Math.min(window.innerWidth - tr.width - 8, r.left)) + 'px';
+    tipEl.style.top = Math.max(8, r.top - tr.height - 6) + 'px';
+  }
+  function hideTip() { tipEl.classList.remove('visible'); }
+  function bindTip(el) {
+    el.addEventListener('mouseenter', () => showTip(el));
+    el.addEventListener('mouseleave', hideTip);
+    el.addEventListener('focus', () => showTip(el));
+    el.addEventListener('blur', hideTip);
+  }
+
+  // ── 布的位置：主进程每轮发来（坐标是窗口内的，窗口正好是被拦窗口那么大）──
+  window.focusPass.onRect(r => {
+    const s = document.documentElement.style;
+    s.setProperty('--px', r.x + 'px');
+    s.setProperty('--py', r.y + 'px');
+    s.setProperty('--pw', r.width + 'px');
+    s.setProperty('--ph', r.height + 'px');
+    $('patch').classList.add('positioned');
+    document.body.classList.add('on');
+    window.focusPass.sendLog('onRect 收到 ' + r.width + 'x' + r.height
+      + ' → body.on=' + document.body.classList.contains('on')
+      + ' patch.positioned=' + $('patch').classList.contains('positioned'));
+  });
+
+  // 遮罩撤下：把布收起来（申诉面板和倒计时也一起收 —— 窗口马上要消失了）
+  window.focusPass.onHide(() => {
+    document.body.classList.remove('on');
+    closeAppealUI();
+    setCaptureMode(false);
+    capbarEl.classList.remove('on');
+    $('err').textContent = '';
+    capTriedKey = '';
+    updateShotBtn();
+    syncFooter();
+  });
+
+  // ══════════════════════════════════════════════════════════════════
+  //  主卡：状态行与按钮
+  // ══════════════════════════════════════════════════════════════════
+  // 那行「接下来会怎样」只有两种情况会写：配额查不出来（红块）、冷却倒计时。
+  // 娱乐类和普通窗口不再重复「请关闭」——顶上的警示条已经说了。
+  // ⚠ 倒计时每秒只改这一行里的数字，**不碰按钮**（按钮重建会吞点击）。
+  function renderStatus() {
+    const el = $('statusline');
+    el.className = 'status-line';
+    if (state.quotaErr) {
+      el.textContent = '本地服务连接异常，放行出口暂不可用，请重启程序后重试。';
+      el.classList.add('is-red');
+      syncFooter();
+      return;
+    }
+    const left = Math.max(0, state.coolLeftS || 0);
+    if (left > 0) {
+      const m = String(Math.floor(left / 60)).padStart(2, '0');
+      const ss = String(left % 60).padStart(2, '0');
+      el.innerHTML = '冷却倒计时 <span class="timer-num">' + m + ':' + ss + '</span> 后将重新评估并拦截。';
+      syncFooter();
+      return;
+    }
+    el.textContent = '';
+    syncFooter();
+  }
+
+  setInterval(() => {
+    if (!document.body.classList.contains('on')) return;
+    if ((state.coolLeftS || 0) > 0) { state.coolLeftS--; renderStatus(); }
+  }, 1000);
+
+  function isWx() {
+    return /^(wechatappex|weixin)$/i.test(String(state.app || '').trim());
+  }
+
+  function syncFooter() {
+    const showClose = !document.body.classList.contains('wx');
+    $('closeTarget').style.display = showClose ? '' : 'none';
+    const has = showClose
+      || !!$('statusline').textContent.trim()
+      || !!$('err').textContent.trim();
+    $('footerGroup').classList.toggle('is-hidden', !has);
+  }
+
+  function render() {
+    $('reason').textContent = state.reason || state.rule || '';
+    const ident = [state.app, state.cls, state.title]
+      .filter(x => x !== undefined && x !== null && String(x) !== '')
+      .join('  ');
+    $('identity').textContent = ident;
+
+    document.body.classList.toggle('wx', isWx());
+    const notice = isWx()
+      ? '请关闭当前窗口，以免影响微信主窗口输入和收发功能'
+      : '请关闭当前窗口';
+    document.querySelectorAll('.close-notice-text').forEach(el => { el.textContent = notice; });
+
+    renderStatus();
+
+    // 放行入口：每次 state 变化重建一次（每秒的状态行不在这里）
+    const row = $('btns');
+    row.textContent = '';
+    const kinds = state.kinds || [];
+    row.className = 'release-grid' + (kinds.length === 3 ? ' cols-3' : '');
+    for (const kind of kinds) {
+      const used = !!state.quotaErr || !!state.used[kind.key];
+      const b = document.createElement('button');
+      b.className = 'btn-release';
+      b.disabled = used;
+      b.textContent = kind.label;
+      if (!used) b.addEventListener('click', () => press(kind));
+      row.appendChild(b);
+    }
+
+    syncFooter();
+  }
+
+  async function press(kind) {
+    $('err').textContent = '';
+    const r = await window.focusPass.use(kind.key, state.target);
+    if (r && r.error) {
+      $('err').textContent = r.error;
+      syncFooter();
+      if (r.state && r.state.used) { state.used = r.state.used; render(); }
+    }
+  }
+
+  window.focusPass.onState(s => {
+    state = s;
+    render();
+  });
+
+  // ══════════════════════════════════════════════════════════════════
+  //  申诉卡
+  //
+  //  ⚠ 规则**不在这一页**：能选哪几类、AI 怎么裁决，权威都在本地服务
+  //    （window-judge.mjs 的 correctWindow）。这里只是表单与转述。
+  // ══════════════════════════════════════════════════════════════════
+  const CATS = [
+    ['work', '办公学习'],
+    ['neutral', '中性'],
+    ['entertainment', '娱乐'],
+  ];
+
+  function buildCatButtons() {
+    const row = $('ap_cats');
+    row.textContent = '';
+    const deny = (state.limits && state.limits.denyCats) || {};
+    // 2026-12-01 用户定：微信（身份基线程序）申诉时**不允许修改进程类别** ——
+    // 三个类别全部锁定，只保留当前类别的高亮；提交时按原类别处理（服务端再强制一道）。
+    const lockAll = isWx();
+    for (const [key, label] of CATS) {
+      const b = document.createElement('button');
+      b.className = 'pill';
+      b.textContent = label;
+      b.dataset.cat = key;
+      if (lockAll) {
+        b.classList.add('is-off');
+        b.setAttribute('aria-disabled', 'true');
+        // 原有的禁用理由照旧挂上（只是解释为什么不能选，不是新文案）；没有理由的键点击无反应
+        if (deny[key]) {
+          b.setAttribute('data-tip', deny[key]);
+          b.addEventListener('click', () => showDenyReason(key, deny[key]));
+          bindTip(b);
+        }
+      } else if (deny[key]) {
+        b.classList.add('is-off');
+        b.setAttribute('aria-disabled', 'true');
+        b.setAttribute('data-tip', deny[key]);
+        b.addEventListener('click', () => showDenyReason(key, deny[key]));
+        bindTip(b);
+      } else {
+        b.addEventListener('click', () => selectCat(key));
+      }
+      row.appendChild(b);
+    }
+    refreshCatUI();
+  }
+
+  function refreshCatUI() {
+    for (const b of $('ap_cats').querySelectorAll('.pill')) {
+      // 微信三个类别都锁定：当前类别仍要高亮，让人看得出"现在是什么"
+      const locked = b.classList.contains('is-off');
+      b.classList.toggle('active', (!locked || isWx()) && b.dataset.cat === selectedCat);
+    }
+  }
+
+  function selectCat(key) {
+    selectedCat = key;
+    const deny = (state.limits && state.limits.denyCats) || {};
+    if (!deny[key]) clearDenyReason();
+    refreshCatUI();
+    updateSubmitBtn();
+  }
+
+  function showDenyReason(key, reason) {
+    const el = $('ap_catwarn');
+    el.classList.add('is-deny');
+    // 2026-12-02 用户定：理由原文自带「「X」不可选：」前缀，界面不再拼一遍
+    el.textContent = reason;
+  }
+  function clearDenyReason() {
+    const el = $('ap_catwarn');
+    el.classList.remove('is-deny');
+    el.textContent = '';
+  }
+
+  function selectNature(v) {
+    selectedNature = v;
+    for (const b of $('ap_kinds').querySelectorAll('.pill')) {
+      b.classList.toggle('active', b.dataset.v === v);
+    }
+    updateSubmitBtn();
+  }
+
+  function setMsg(text, tone) {
+    const el = $('ap_msg');
+    if (!text) { el.className = 'feedback'; el.textContent = ''; return; }
+    el.className = 'feedback on tone-' + (tone || 'muted');
+    el.textContent = text;
+  }
+
+  function setReject(why) {
+    const box = $('ap_reject');
+    // 2026-12-02 用户定：有理由就照原样转述；没有理由用固定句兜底
+    $('ap_reject_why').textContent = why
+      ? 'AI 未采纳：' + why
+      : 'AI 未采纳，申诉理由与当前拦截判定依据不符';
+    $('ap_reject_shot').hidden = !!capturedImage;
+    box.classList.add('on');
+  }
+  function clearReject() {
+    $('ap_reject').classList.remove('on');
+    $('ap_reject_why').textContent = '';
+  }
+
+  function updateSubmitBtn() {
+    const b = $('ap_send');
+    if (submitting) return;
+    const selfDeny = selectedNature === 'distract';
+    // 必填项：类别（微信隐藏该字段，按原类别）、内容性质、申诉理由。
+    const needCat = !isWx() && !selectedCat;
+    const ok = !selfDeny && !needCat && !!selectedNature && !!$('ap_note').value.trim();
+    b.disabled = !ok;
+    const msg = $('ap_msg');
+    if (selfDeny) setMsg(SELF_DENY_MSG, 'err');
+    else if (msg.textContent === SELF_DENY_MSG) setMsg('');
+    // 2026-12-02 用户定：桌面端去掉「先提醒再提交」的二次确认，与网页端一致。
+    b.textContent = '提交';
+  }
+
+  // ── 截图按钮状态（tooltip 也随之换） ──
+  function updateShotBtn() {
+    const b = $('ap_cap');
+    const used = !!(state.key && capTriedKey === state.key);
+    b.classList.toggle('is-off', used);
+    b.setAttribute('data-tip', used
+      ? CAP_MSG.used
+      : '点击后，系统将在 5 秒后自动截取当前画面，期间遮罩层保持冻结；每次申诉仅允许一次截图。');
+  }
+
+  function showThumb() {
+    const chip = $('ap_thumbwrap');
+    const img = $('ap_thumb');
+    if (capturedImage) {
+      chip.classList.add('on');
+      $('ap_thumbsrc').textContent = '已附带截图：' + (capturedName || '截图');
+      img.src = capturedImage;
+      img.classList.add('on');
+    } else {
+      chip.classList.remove('on');
+      $('ap_thumbsrc').textContent = '';
+      img.removeAttribute('src');
+      img.classList.remove('on');
+    }
+  }
+
+  /** 点「申诉」先查额度（2026-12-09 用户定）：耗尽直接弹窗，不打开表单。 */
+  async function openAppealChecked() {
+    const st = await window.focusPass.appealCap();
+    if (st && st.exhausted) { showAppealCap(st.dialog); return; }
+    await openAppeal();
+  }
+
+  async function openAppeal() {
+    if (appealShown) return;
+    // 面板要打字 —— 先让主进程把遮罩窗口切成"可聚焦"，并把主循环让开
+    const r = await window.focusPass.appealOpen();
+    if (r && r.error) { $('err').textContent = r.error; syncFooter(); return; }
+    appealShown = true;
+
+    capturedImage = ''; capturedName = '';
+    selectedCat = ''; selectedNature = '';
+    submitting = false;
+    showThumb();
+    setMsg('');
+    clearReject();
+    clearDenyReason();
+    $('ap_note').value = '';
+    $('ap_count').textContent = '0 / 200';
+
+    // 诊断块
+    const ident = [state.app, state.cls, state.title].filter(Boolean).join('  ');
+    const lim = state.limits;
+    const identWithName = ident + (lim ? '（内置规则）' : '');
+    $('ap_now').textContent = identWithName;
+    $('ap_conclusion').textContent = '当前结论：' + (state.reason || state.rule || '—');
+    $('ap_metrics').innerHTML = (state.d != null && state.c != null)
+      ? '<span>分心倾向</span>' + state.d + ' <span>判定把握</span>' + state.c
+      : '';
+
+    buildCatButtons();
+    // 预选当前软件类别（被禁用或没有类别时不选）。
+    // ⚠ 微信（身份基线程序）三个类别都锁着，但仍要标出当前类别 —— 提交按它走。
+    const deny = (state.limits && state.limits.denyCats) || {};
+    // 微信（身份基线程序）三类都不可选，必答项没有可选项 —— 整个字段收起来（2026-12-02 用户定）
+    // ⚠ 序号跟着可见字段走：类别收起来之后，内容性质就是 ①（2026-12-02 用户报的断号）
+    const wx = isWx();
+    $('catField').style.display = wx ? 'none' : '';
+    $('natureLabel').firstChild.textContent = (wx ? '①' : '②') + ' 此刻内容性质';
+    $('reasonLabel').firstChild.textContent = (wx ? '②' : '③') + ' 申诉理由';
+    $('shotLabel').firstChild.textContent = (wx ? '③' : '④') + ' 证据截图';
+    if (wx) {
+      selectedCat = state.cat || 'neutral';
+      refreshCatUI();
+    } else if (state.cat && !deny[state.cat]) {
+      selectedCat = state.cat;
+      refreshCatUI();
+    }
+
+    for (const b of $('ap_kinds').querySelectorAll('.pill')) b.classList.remove('active');
+    $('ap_send').classList.remove('is-off');
+    $('ap_send').textContent = '提交';
+    updateSubmitBtn();
+
+    updateShotBtn();
+    document.body.classList.add('appealing');
+    $('ap_note').focus();
+  }
+
+  /** 截图倒计时态：标题换掉，表单由 CSS 收起（2026-12-02 设计稿）。 */
+  function setCaptureMode(on) {
+    document.body.classList.toggle('capturing', !!on);
+    $('ap_title').textContent = on ? '屏幕截图倒计时' : '申诉：纠正当前判定';
+  }
+
+  function closeAppealUI() {
+    appealShown = false;
+    submitting = false;
+    setCaptureMode(false);
+    document.body.classList.remove('appealing');
+    capbarEl.classList.remove('on');
+  }
+
+  async function closeAppeal() {
+    closeAppealUI();
+    await window.focusPass.appealClose();   // 切回不可聚焦、主循环恢复
+  }
+
+  // ── 选择项（事件委托，元素只建一次） ──
+  $('ap_kinds').addEventListener('click', e => {
+    const b = e.target.closest && e.target.closest('button[data-v]');
+    if (b) selectNature(b.dataset.v);
+  });
+  $('ap_note').addEventListener('input', () => {
+    $('ap_count').textContent = $('ap_note').value.length + ' / 200';
+    updateSubmitBtn();
+  });
+  $('ap_cancel').addEventListener('click', () => { void closeAppeal(); });
+  $('ap_send').addEventListener('click', () => { void submitAppeal(); });
+  $('ap_cap').addEventListener('click', () => { void startCapture(); });
+  capNowEl.addEventListener('click', () => { void window.focusPass.captureSnap(); });
+  capStopEl.addEventListener('click', () => { void window.focusPass.captureCancel(); });
+  $('ap_pickfile').addEventListener('click', () => { $('ap_file').click(); });
+  $('ap_clear').addEventListener('click', () => {
+    capturedImage = ''; capturedName = ''; showThumb(); setMsg('');
+  });
+  $('ap_file').addEventListener('change', () => {
+    const f = $('ap_file').files && $('ap_file').files[0];
+    if (!f) return;
+    if (f.size > 6 * 1024 * 1024) { setMsg('图片大小不得超过 6MB，请更换较小图片。', 'err'); return; }
+    const fr = new FileReader();
+    fr.onload = () => {
+      capturedImage = String(fr.result);
+      capturedName = f.name || '本地图片';
+      showThumb();
+      setMsg('');
+    };
+    fr.onerror = () => setMsg('无法读取该图片，请重新选择。', 'err');
+    fr.readAsDataURL(f);
+  });
+
+  async function submitAppeal() {
+    if (submitting) return;
+    const note = $('ap_note').value.trim();
+
+    if (!selectedCat) return setMsg('请选择归属类别（办公学习 / 中性 / 娱乐）。', 'err');
+    if (!selectedNature) return setMsg('请选择此刻内容性质（非分心内容 / 分心内容）。', 'err');
+    if (selectedNature === 'distract') return setMsg(SELF_DENY_MSG, 'err');
+    if (!note) return setMsg('请填写申诉理由。', 'err');
+    if (note.length > 200) return setMsg('申诉理由不超过 200 字。', 'err');
+
+    submitting = true;
+    clearReject();
+    $('ap_send').disabled = true;
+    setMsg(capturedImage ? '正在读图并提交 AI 裁决…' : '正在提交 AI 裁决…', 'muted');
+    try {
+      const j = await window.focusPass.appealSubmit({
+        // ⚠ 用 `state.key`（缓存里的窗口键）**不是** `state.target`（放行配额的目标）
+        key: state.key, verdict: selectedNature, cat: selectedCat, note, image: capturedImage,
+      });
+      if (j && j.code === 'appeal-cap') {
+        setMsg('');
+        showAppealCap(j.dialog);
+        $('ap_send').disabled = false;
+        $('ap_send').textContent = '提交';
+        submitting = false;
+        return;
+      }
+      if (j && j.error) {
+        setMsg(j.error, 'err');
+        $('ap_send').disabled = false;
+        $('ap_send').textContent = '提交';
+        submitting = false;
+        return;
+      }
+      if (j && j.accepted) {
+        setMsg('已采纳，稍后自动解除遮罩。', 'ok');
+        $('ap_send').disabled = false;
+        $('ap_send').textContent = '提交';
+        submitting = false;
+        // 结论改完了，这一页就没用了 —— 关掉面板让主循环接着跑
+        setTimeout(() => { void closeAppeal(); }, 2500);
+        return;
+      }
+      // 驳回：反馈条不再重复一遍，原因与下一步都放进驳回块
+      setMsg('');
+      setReject(j && j.why);
+      $('ap_send').disabled = false;
+      $('ap_send').textContent = '提交';
+      submitting = false;
+    } catch (e) {
+      setMsg('无法连接 Foxus 本地服务，请确认 Foxus 正在运行后重试。', 'err');
+      $('ap_send').disabled = false;
+      $('ap_send').textContent = '提交';
+      submitting = false;
+    }
+  }
+
+  // ── 那 5 秒 ──────────────────────────────────────────────────────
+  //  ⚠ 截图的是**系统**，不是用户 —— 遮罩**不让开**：到点藏一瞬抓一帧再恢复。
+  //  ⚠ 每次拦截只有一次机会（取消也算用掉）—— 否则可以反复点、反复抓画面。
+  async function startCapture() {
+    if (state.key && capTriedKey === state.key) {
+      setMsg(CAP_MSG.used, 'err');
+      return;
+    }
+    capTriedKey = state.key || '';
+    updateShotBtn();
+    const r = await window.focusPass.captureStart();
+    if (r && r.ok === false) {
+      if (r.code === 'busy' || r.code === 'cancel') return;
+      setMsg(CAP_MSG[r.code] || CAP_MSG['no-picture'], 'err');
+    }
+  }
+
+  function setCapProgress(left) {
+    const pct = Math.max(0, Math.min(100, (left / AC.CAP_SECONDS) * 100));
+    if (capfillEl) capfillEl.style.width = pct + '%';
+  }
+
+  window.focusPass.onCapture(c => {
+    if (c.phase === 'countdown') {
+      setCaptureMode(true);
+      capbarEl.classList.add('on');
+      capnumEl.textContent = c.seconds;
+      setCapProgress(c.seconds);
+    } else if (c.phase === 'tick') {
+      capnumEl.textContent = Math.max(0, c.left);
+      setCapProgress(c.left);
+    } else if (c.phase === 'done') {
+      setCaptureMode(false);
+      capbarEl.classList.remove('on');
+      if (c.image) {
+        capturedImage = c.image;
+        capturedName = '系统截图';
+        showThumb();
+      } else {
+        setMsg(CAP_MSG[c.code] || CAP_MSG['no-picture'], 'err');
+      }
+      updateShotBtn();
+    } else if (c.phase === 'cancel') {
+      setCaptureMode(false);
+      capbarEl.classList.remove('on');
+      updateShotBtn();
+    }
+  });
+
+  // ── 「关闭这个窗口」 ──────────────────────────────────────────────
+  //  主进程一路关到底：投 WM_CLOSE 等 2 秒，没关就直接强制结束进程，结束成功才撤罩。
+  //  ⚠ 微信系不显示这个按钮（用户 2026-12-01 定）：Weixin 的顶层窗口就是微信本体，
+  //    强制结束等于退出微信；WeChatAppEx 是内嵌浏览器进程，强杀会关掉所有内嵌页。
+  $('closeTarget').addEventListener('click', async () => {
+    $('err').textContent = '正在关闭窗口…';
+    syncFooter();
+    const r = await window.focusPass.closeTarget();
+    if (!r || r.ok) return;    // 窗口真的没了 → 主进程会撤罩
+    $('err').textContent = r.err === 5
+      ? '目标程序权限较高，请手动关闭。'
+      : '无法自动关闭该程序' + (r.err ? '（错误码 ' + r.err + '）' : '') + '，请手动关闭。';
+    syncFooter();
+  });
+
+  $('appealBtn').addEventListener('click', () => { void openAppealChecked(); });
+
+  // 起点：身份行/诊断块的 tooltip 绑定在元素上（元素不重建，绑一次即可）
+  bindTip($('ap_cap'));
+</script>
+</body>
+</html>

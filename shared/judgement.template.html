@@ -1,0 +1,1888 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Foxus · 判定详情</title>
+  <link rel="stylesheet" href="/styles/tokens.css">
+  <link rel="stylesheet" href="/styles/components.css">
+  <link rel="stylesheet" href="/styles/calendar.css">
+  <script src="/js/refresh-toast.js"></script>
+  <style>
+    /* 只写本页布局：页头 / 卡片 / 表格 / 按钮 / 徽章都来自 components.css */
+    /* 全站文字允许选中复制（2026-10-26 用户定）：以前有些容器为了点击/拖拽把整块
+     设成不可选，结果连一段结论都复制不了。 */
+    *,
+    *::before,
+    *::after {
+      -webkit-user-select: text;
+      user-select: text;
+    }
+
+    * {
+      box-sizing: border-box
+    }
+
+    html,
+    body {
+      height: 100%
+    }
+
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--fg);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      font: var(--t-3)/1.6 var(--font-sans)
+    }
+
+    /* 整页不滚（2026-12-08 用户定）：卡片吃满视口，只有表格区内部滚动，
+     卡片头 / 主表表头 / 下钻头始终留在原位。 */
+    .page-main {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      padding-top: 12px;
+      padding-bottom: 12px
+    }
+
+    /* ── 卡片与卡片头（结构照设计稿，颜色字号取 tokens）────────────────── */
+    .jcard {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding: 12px 14px;
+      overflow: visible
+    }
+
+    .card-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      flex: none
+    }
+
+    .header-left-group {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap
+    }
+
+    .card-title {
+      margin: 0;
+      font-size: var(--t-4);
+      font-weight: 700;
+      color: var(--fg)
+    }
+
+    .segmented-tabs {
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      padding: 2px;
+      background: var(--input);
+      border: 1px solid var(--line);
+      border-radius: var(--r-sm)
+    }
+
+    .seg-tab {
+      border: 0;
+      /* 2026-12-11：不写 appearance:none 时 Windows 上按钮仍按系统外观绘制，
+         深色主题下选中页签会变成白底黑字（用户 2026-12-09 报的「第二个页签白底」）。 */
+      appearance: none;
+      -webkit-appearance: none;
+      background: transparent;
+      color: var(--dim);
+      font-family: inherit;
+      font-size: var(--t-3);
+      font-weight: 500;
+      padding: 3px 10px;
+      border-radius: var(--r-sm);
+      cursor: pointer;
+      white-space: nowrap
+    }
+
+    .seg-tab:hover {
+      color: var(--fg)
+    }
+
+    .seg-tab.active {
+      background: var(--panel);
+      color: var(--fg);
+      font-weight: 600;
+      box-shadow: 0 1px 2px rgba(0, 0, 0, .12)
+    }
+
+    .view-meta-badge {
+      font-size: var(--t-3);
+      color: var(--dim);
+      background: var(--input);
+      border: 1px solid var(--line);
+      padding: 2px 8px;
+      border-radius: var(--r-sm);
+      white-space: nowrap
+    }
+
+    .date-controls {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-left: auto
+    }
+
+    /* ── 表格（内部滚动；表头吸顶，宽度按百分比自适应，不出现横向滚动条）── */
+    .table-wrap {
+      width: 100%;
+      border: 1px solid var(--line);
+      border-radius: var(--r-sm);
+      overflow: auto;
+      scrollbar-gutter: stable;
+      flex: 0 1 auto;
+      min-height: 80px
+    }
+
+    #primaryFootnote,
+    #drillFootnote {
+      flex: none
+    }
+
+    .table-wrap table {
+      width: 100%;
+      border-collapse: collapse;
+      table-layout: fixed;
+      font-size: var(--t-3)
+    }
+
+    /* 表头 / 留白 / 字号统一走全站标准（2026-12-08）；这里只保留吸顶与数字列对齐。 */
+    .table-wrap thead th {
+      position: sticky;
+      top: 0;
+      z-index: 1;
+      background-color: var(--panel);
+      background-image: linear-gradient(var(--tint), var(--tint));
+      color: var(--dim);
+      font-weight: 500;
+      font-size: var(--t-3);
+      text-align: left;
+      padding: 7px 12px;
+      border-bottom: 1px solid var(--line);
+      box-shadow: inset 0 -1px 0 var(--line);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis
+    }
+
+    .table-wrap td.num-col {
+      text-align: right;
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums
+    }
+
+    /* 2026-12-08 用户定：列名一律在单元格里左对齐（数值仍右对齐）。 */
+    .table-wrap th.num-col {
+      text-align: left;
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums
+    }
+
+    .table-wrap tbody tr {
+      border-bottom: 1px solid var(--line)
+    }
+
+    .table-wrap tbody tr:last-child {
+      border-bottom: none
+    }
+
+    .table-wrap tbody tr:hover {
+      background: var(--accent-soft)
+    }
+
+    .table-wrap tbody tr.row-highlight {
+      background: var(--accent-soft)
+    }
+
+    .table-wrap tbody td {
+      padding: 7px 12px;
+      color: var(--fg);
+      vertical-align: top
+    }
+
+    .tabular {
+      font-variant-numeric: tabular-nums
+    }
+
+    .cell-ellipsis {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis
+    }
+
+    /* 长表头（进程名）允许换行，避免撑宽或省略 */
+    .table-wrap thead th.th-wrap {
+      white-space: normal;
+      word-break: break-all;
+      overflow: visible;
+      text-overflow: clip;
+      line-height: 1.3
+    }
+
+    /* 长文本列不截断：换行显示全文（2026-12-08 用户要求原始数据完整可见） */
+    .cell-wrap {
+      white-space: normal;
+      word-break: break-word;
+      overflow-wrap: anywhere
+    }
+
+    .cell-target {
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+      min-width: 0
+    }
+
+    .target-main {
+      font-weight: 600;
+      color: var(--fg);
+      white-space: normal;
+      word-break: break-word;
+      overflow-wrap: anywhere
+    }
+
+    .target-sub {
+      font-size: var(--t-3);
+      color: var(--dim);
+      white-space: normal;
+      word-break: break-word;
+      overflow-wrap: anywhere
+    }
+
+    .err-icon {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 13px;
+      height: 13px;
+      border-radius: 50%;
+      background: var(--bad);
+      color: var(--panel);
+      font-size: 9px;
+      font-weight: 700;
+      flex-shrink: 0
+    }
+
+    /* ── 调用类别矩阵（2026-12-09 用户定：九类 3×3，布局照设计稿）─────────
+     全部类别都列出（0 次的灰色不可点）；颜色/字号只取 tokens 与字号档。 */
+    .mx-box {
+      border: 1px solid var(--line);
+      border-radius: var(--r-sm);
+      overflow: hidden
+    }
+
+    .mx-hd {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      background: var(--input);
+      border-bottom: 1px solid var(--line)
+    }
+
+    .mx-th {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 9px 18px;
+      font-size: var(--t-3);
+      color: var(--dim2);
+      border-right: 1px solid var(--line)
+    }
+
+    .mx-th:last-child {
+      border-right: none
+    }
+
+    .mx-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr)
+    }
+
+    .mx-cell {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 12px 18px;
+      border-right: 1px solid var(--line);
+      border-bottom: 1px solid var(--line)
+    }
+
+    .mx-cell:nth-child(3n) {
+      border-right: none
+    }
+
+    .mx-cell:nth-last-child(-n+3) {
+      border-bottom: none
+    }
+
+    .mx-cell.on {
+      cursor: pointer
+    }
+
+    .mx-cell.on:hover,
+    .mx-cell.sel {
+      background: var(--accent-soft)
+    }
+
+    .mx-label {
+      font-size: var(--t-3);
+      font-weight: 500;
+      color: var(--fg)
+    }
+
+    .mx-cell.zero .mx-label {
+      color: var(--dim);
+      font-weight: 400
+    }
+
+    .mx-count {
+      font-size: var(--t-3);
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      padding: 2px 9px;
+      border-radius: 999px;
+      min-width: 28px;
+      text-align: center;
+      color: var(--fg)
+    }
+
+    .mx-cell.zero .mx-count {
+      color: var(--faint);
+      font-weight: 400
+    }
+
+    .mx-cell.sel .mx-count {
+      background: var(--accent);
+      color: var(--panel)
+    }
+
+    .count-zero {
+      color: var(--faint);
+      padding: 1px 6px;
+      display: inline-block;
+      white-space: nowrap
+    }
+
+    /* ── 下钻明细面板 ───────────────────────────────────────────────── */
+    .drill-panel {
+      margin-top: 2px;
+      background: var(--bg);
+      border: 1px solid var(--line-strong);
+      border-left: 3px solid var(--accent);
+      border-radius: var(--r-sm);
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      flex: 1 1 auto;
+      min-height: 120px;
+      overflow: hidden
+    }
+
+    .drill-panel[hidden] {
+      display: none
+    }
+
+    /* 下钻打开时：主表只占内容高度，明细吃掉剩余空间（2026-12-09 用户定：
+     矩阵只有三行，按 38% 拉伸会在下面留一整块空白）。表头吸顶、内部滚动照旧。 */
+    .jcard:has(#drillPanel:not([hidden])) #primaryTableContainer {
+      flex: 0 0 auto
+    }
+
+    .jcard:has(#drillPanel:not([hidden])) #drillPanel {
+      flex: 1 1 auto
+    }
+
+    .drill-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      flex: none
+    }
+
+    .drill-hint {
+      flex: none
+    }
+
+    .drill-title-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap
+    }
+
+    .drill-breadcrumb {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: var(--t-3);
+      font-weight: 700;
+      color: var(--fg)
+    }
+
+    .drill-sep {
+      color: var(--dim2);
+      font-weight: 400
+    }
+
+    .drill-count-pill {
+      font-size: var(--t-3);
+      font-weight: 600;
+      color: var(--accent);
+      background: var(--accent-soft);
+      padding: 1px 7px;
+      border-radius: var(--r-sm)
+    }
+
+    .drill-hint {
+      font-size: var(--t-3);
+      color: var(--dim)
+    }
+
+    /* ── 判定徽章 ───────────────────────────────────────────────────── */
+    .verdict-tag {
+      display: inline-block;
+      padding: 1px 5px;
+      border-radius: var(--r-sm);
+      font-size: var(--t-3);
+      font-weight: 600;
+      white-space: nowrap
+    }
+
+    .verdict-adopt {
+      background: var(--ok-soft);
+      color: var(--ok)
+    }
+
+    .verdict-allow {
+      background: var(--accent-soft);
+      color: var(--accent)
+    }
+
+    .verdict-neutral {
+      background: var(--input);
+      color: var(--text2);
+      border: 1px solid var(--line)
+    }
+
+    .verdict-bad {
+      background: var(--bad-soft);
+      color: var(--bad)
+    }
+
+    .verdict-warn {
+      background: var(--warn-soft);
+      color: var(--warn)
+    }
+
+    button.verdict-tag {
+      border: 0;
+      font-family: inherit;
+      cursor: pointer
+    }
+
+    .cmp-btn {
+      background: none;
+      border: 0;
+      padding: 1px 4px;
+      border-radius: var(--r-sm);
+      color: var(--accent);
+      font: inherit;
+      font-size: var(--t-3);
+      cursor: pointer;
+      white-space: nowrap
+    }
+
+    .cmp-btn:hover {
+      background: var(--accent-soft);
+      text-decoration: underline
+    }
+
+    /* ── AI 往来眼睛按钮 ────────────────────────────────────────────── */
+    .eye-btn {
+      width: 24px;
+      height: 24px;
+      border-radius: var(--r-sm);
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--dim);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer
+    }
+
+    .eye-btn:hover {
+      background: var(--accent-soft);
+      border-color: var(--line-strong);
+      color: var(--accent)
+    }
+
+    .eye-btn.is-active {
+      background: var(--accent);
+      color: var(--panel);
+      border-color: var(--accent)
+    }
+
+    /* ── 表尾注释 ───────────────────────────────────────────────────── */
+    .table-footnote {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      font-size: var(--t-3);
+      color: var(--dim)
+    }
+
+    /* 对比弹窗内部那张表（2026-12-08 起只用于命名档对比，主表不再用它） */
+    .tblwrap {
+      max-height: 480px;
+      overflow-y: auto;
+      scrollbar-gutter: stable
+    }
+
+    .tblwrap th {
+      position: sticky;
+      top: 0;
+      z-index: 1;
+      background-color: var(--panel);
+      background-image: linear-gradient(var(--tint), var(--tint));
+      box-shadow: inset 0 -1px 0 var(--line)
+    }
+
+    /* 留白 / 字重跟着全站标准（2026-12-08），只保留“表头可换行”这个结构差异。 */
+    .tblwrap th {
+      padding: 7px 12px;
+      white-space: normal;
+      word-break: keep-all
+    }
+
+    .tblwrap td {
+      padding: 7px 12px;
+      word-break: break-word
+    }
+
+    /* 命名对比表（2026-12-09）：固定布局，两列各占剩余宽度的一半；
+     省略号位置由可用宽度实时决定（窗口宽就多显示），完整名字在 title 里。
+     （采用）放在省略区之外，长名字不会把它挤掉。 */
+    #modal .cmp-table {
+      table-layout: fixed;
+      width: 100%
+    }
+
+    .cmpname-in {
+      display: flex;
+      align-items: baseline;
+      gap: 2px;
+      min-width: 0
+    }
+
+    .cmpname-in .nm {
+      display: block;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap
+    }
+
+    .cmpname-in .used {
+      flex: none;
+      color: var(--ok);
+      font-weight: 500
+    }
+
+    td.num {
+      text-align: right;
+      font-variant-numeric: tabular-nums
+    }
+
+    th.num {
+      text-align: left;
+      font-variant-numeric: tabular-nums
+    }
+
+    .hint {
+      color: var(--dim2);
+      font-size: var(--t-3)
+    }
+
+    /* ⚠ 这里的空状态是嵌在卡片里的一句说明，不是整页居中那种，所以不用 .empty */
+    .empty2 {
+      color: var(--dim2);
+      font-size: var(--t-3);
+      padding: 10px 0;
+      line-height: 1.8
+    }
+
+    .empty2 a {
+      color: var(--accent);
+      text-decoration: none
+    }
+
+    /* 首屏骨架：灰条放进成品同款表格，行高由 line-height 撑出。 */
+    .skb {
+      display: inline-block;
+      height: .85em;
+      border-radius: 3px;
+      background: var(--line-strong);
+      vertical-align: middle
+    }
+
+    .skel {
+      pointer-events: none
+    }
+
+    /* ── 弹窗（AI 完整往来）：比确认框大得多，用页面自己的外框 ────────── */
+    .modal {
+      position: fixed;
+      inset: 0;
+      z-index: var(--z-dialog);
+      display: none;
+      background: var(--scrim-deep);
+      padding: 34px 22px;
+      overflow: auto;
+      scrollbar-gutter: stable
+    }
+
+    body.light .modal {
+      background: var(--scrim-light)
+    }
+
+    .modal.show {
+      display: block
+    }
+
+    .mbox {
+      max-width: 1100px;
+      margin: 0 auto;
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: var(--r-lg);
+      padding: 18px 20px 22px;
+      box-shadow: var(--shadow-dialog)
+    }
+
+    .mbox h3 {
+      margin: 0 0 3px;
+      font-size: var(--t-4)
+    }
+
+    .mbox h4 {
+      margin: 16px 0 5px;
+      font-size: var(--t-3);
+      color: var(--dim)
+    }
+
+    .mbox pre {
+      background: var(--input);
+      border: 1px solid var(--line);
+      border-radius: var(--r-sm);
+      padding: 10px 12px;
+      margin: 0;
+      white-space: pre-wrap;
+      word-break: break-word;
+      font: var(--t-3)/1.65 var(--font-mono);
+      color: var(--text2);
+      max-height: 46vh;
+      overflow: auto;
+      scrollbar-gutter: stable
+    }
+
+    .mclose {
+      float: right
+    }
+
+    /* ── 右侧抽屉（AI 往来报文）：布局照设计稿，颜色字号取 tokens ───────── */
+    .drawer-backdrop {
+      position: fixed;
+      inset: 0;
+      background: var(--scrim);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity .16s;
+      z-index: var(--z-dialog)
+    }
+
+    .drawer-backdrop.open {
+      opacity: 1;
+      pointer-events: auto
+    }
+
+    .drawer {
+      position: fixed;
+      top: 0;
+      right: 0;
+      width: 500px;
+      max-width: 92vw;
+      height: 100vh;
+      background: var(--panel);
+      border-left: 1px solid var(--line);
+      box-shadow: var(--shadow-dialog);
+      transform: translateX(100%);
+      transition: transform .18s ease;
+      z-index: calc(var(--z-dialog) + 1);
+      display: flex;
+      flex-direction: column
+    }
+
+    .drawer.open {
+      transform: translateX(0)
+    }
+
+    .drawer-header {
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--line);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px
+    }
+
+    .drawer-title {
+      font-size: var(--t-3);
+      font-weight: 700;
+      color: var(--fg)
+    }
+
+    .drawer-close {
+      width: 28px;
+      height: 28px;
+      border-radius: var(--r-sm);
+      border: 1px solid var(--line);
+      background: var(--input);
+      color: var(--text2);
+      cursor: pointer;
+      font-size: var(--ico-md);
+      line-height: 1;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center
+    }
+
+    .drawer-close:hover {
+      color: var(--fg);
+      border-color: var(--line-strong)
+    }
+
+    .drawer-body {
+      flex: 1;
+      overflow-y: auto;
+      scrollbar-gutter: stable;
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px
+    }
+
+    .detail-block {
+      border: 1px solid var(--line);
+      border-radius: var(--r-sm);
+      background: var(--input);
+      padding: 8px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px
+    }
+
+    .detail-label {
+      font-size: var(--t-3);
+      font-weight: 600;
+      color: var(--text2)
+    }
+
+    .detail-code {
+      font-family: var(--font-mono);
+      font-size: var(--t-3);
+      line-height: 1.45;
+      color: var(--fg);
+      white-space: pre-wrap;
+      word-break: break-all
+    }
+
+    /* ── 日期：日历 + 左右各翻一天（2026-11-09 与「异常记录」同一套）──────── */
+    .daynav {
+      display: flex;
+      align-items: center;
+      gap: 6px
+    }
+
+    .daypick {
+      position: relative;
+      display: inline-flex
+    }
+
+    /* 日期控件外观在 components.css，日历外观在 calendar.css，本页不再自备。 */
+    .daybtn {
+      min-width: 104px
+    }
+  </style>
+  {{include partials/font-scale.html}}
+  <script src="/js/ui-kit.js"></script>
+  <script src="/js/copy.js"></script>
+  <script src="/js/skeleton-hold.js"></script>
+</head>
+
+<body>
+  {{include partials/light-class.html}}
+
+  <main class="page-main">
+    <section class="card jcard">
+      <div class="card-header">
+        <div class="header-left-group">
+          <h2 class="card-title">调用详情</h2>
+          <div class="segmented-tabs" id="viewTabs" role="tablist" aria-label="调用详情维度切换">
+            <button type="button" class="seg-tab" id="mTime" data-view="time" role="tab"
+              aria-selected="false">时间顺序</button>
+            <button type="button" class="seg-tab active" id="mKind" data-view="kind" role="tab"
+              aria-selected="true">调用类别分类</button>
+          </div>
+          <div class="view-meta-badge" id="viewMetaBadge"></div>
+        </div>
+        <div class="date-controls">
+          <span class="daynav" id="dayNav">
+            <button class="datefield-step" id="prev" type="button">‹</button>
+            <span class="daypick" id="dayPick">
+              <button class="datefield daybtn" id="dayBtn" type="button"></button>
+              <span class="calpop" id="dayPop" hidden></span>
+            </span>
+            <button class="datefield-step" id="next" type="button">›</button>
+          </span>
+          <button class="refresh-ico" id="reload" title="每 10 秒自动刷新" aria-label="每 10 秒自动刷新">↻</button>
+        </div>
+      </div>
+
+      <div class="table-wrap" id="primaryTableContainer"></div>
+      <div class="table-footnote" id="primaryFootnote"></div>
+
+      <div class="drill-panel" id="drillPanel" hidden>
+        <div class="drill-header">
+          <div class="drill-title-group">
+            <div class="drill-breadcrumb" id="drillBreadcrumb"></div>
+            <span class="drill-count-pill" id="drillCountPill"></span>
+          </div>
+        </div>
+        <div class="drill-hint">点击「AI 往来」列图标可查看完整提示词与模型响应。</div>
+        <div class="table-wrap" id="secondaryTableContainer"></div>
+        <div class="table-footnote" id="drillFootnote"></div>
+      </div>
+    </section>
+  </main>
+
+  <div class="modal" id="modal">
+    <div class="mbox">
+      <button class="btn sm mclose" id="mclose">关闭</button>
+      <h3 id="dTitle">AI 完整往来</h3>
+      <div class="hint" id="dMeta"></div>
+      <div id="dBody"></div>
+    </div>
+  </div>
+
+  <div class="drawer-backdrop" id="drawerBackdrop"></div>
+  <aside class="drawer" id="detailDrawer" aria-hidden="true">
+    <div class="drawer-header">
+      <div class="drawer-title" id="drawerTitle">AI 往来报文</div>
+      <button type="button" class="drawer-close" id="drawerCloseBtn" aria-label="关闭抽屉">×</button>
+    </div>
+    <div class="drawer-body" id="drawerBody"></div>
+  </aside>
+
+  <script>
+    // ═══════════════════════════════════════════════════════════════════════
+    //  判定详情（2026-10-14 用户要的）
+    //
+    //  它回答的是："**这一次到底为什么这么判**"。
+    //
+    //  在这之前，这个问题答不了：
+    //    · 用量账只有次数，不记内容；
+    //    · 「最近几次模型调用」只在内存里 20 条，重启就没；
+    //    · 异常流水只在**失败**时留。
+    //  现在有了 AI 总账（`shared/ai-calls/`）：**每一次调用的完整提示词 + 模型原话 + 结论**
+    //  都落盘，这一页就是它的正面。
+    //
+    //  ⚠ 数据量：列表接口只回**摘要**（不含正文），点那个小眼睛才去取单条完整往来 ——
+    //    一天几百条、正文几 KB，全带上会让每翻一次日期都传好几兆。
+    //  ⚠ 「本次依据 / 判据来源」两列的取值和运行日志**共用一份说法**（见下面 BY_HELP）：
+    //    两处各写一份必然漂移，改的时候两边都要改（权威在 shared/timeline.template.html）。
+    // ═══════════════════════════════════════════════════════════════════════
+
+    const { $, esc } = UIK;
+
+    /* ── 调用类别的中文名（2026-12-09 用户定稿）────────────────────────────
+     * 判定详情只有这一种分类：每条调用恰好属于一个类别（kind），
+     * 进程 / 域名 / 标题只作「目标」列的内容。 */
+    const KIND_ZH = {
+      page: '网页内容判定',
+      'site-kind': '站点性质判定',
+      'tool-site': '工具站复核',
+      coarse: '程序类别判定',
+      deepen: '桌面内容判定',
+      sample: '桌面抽样判定', vision: '桌面抽样判定',
+      appeal: '申诉裁决', 'apx-img': '申诉裁决',
+      'window-name': 'V1窗口命名', 'v1-rerun': 'V1窗口命名',
+      'block-name': 'V2 活动块命名', 'v2-rerun': 'V2 活动块命名',
+      // 已停用的历史档（保留期内的旧账仍可能读到）
+      title: '标题判定', block: '判块', 'activity-name': '活动命名',
+      window: '窗口判定（旧）',
+    };
+
+    /**
+     * 记账里的档位名（原样返回）。
+     * ⚠ 2026-11-10：原来这里把 `proto-task` / `proto-block` 归一成「开发调试」，
+     *   那批干跑记录已连同账目清掉，软件里不再有这一档，归一化一并删除。
+     */
+    const kindOf = it => String((it && it.kind) || '');
+    /** 子档并入用户定的那一类：读图抽样并入桌面抽样、带图申诉并入申诉裁决、
+     *  历史重跑并入各自的命名档 —— 类别表里一行只出现一次（2026-12-09）。 */
+    function kindClass(k) {
+      if (k === 'vision') return 'sample';
+      if (k === 'apx-img') return 'appeal';
+      if (k === 'v1-rerun') return 'window-name';
+      if (k === 'v2-rerun') return 'block-name';
+      return k;
+    }
+    // 命名两档（含历史重跑）：一次调用判一批窗口 / 块，用窄表看（2026-11-08）
+    const NAMING_KINDS = new Set(['window-name', 'block-name', 'v1-rerun', 'v2-rerun']);
+    // 用户 2026-12-09 定的九类顺序；已停用的历史档不预先列出，出现了才追加在后。
+    const KIND_ORDER = ['page', 'site-kind', 'tool-site', 'coarse', 'deepen', 'sample',
+      'appeal', 'window-name', 'block-name'];
+
+    /* 「本次依据」= 这一次遮/放<b>是谁定的</b>。
+     * 2026-11-24 起落 `basis` / `basisWhy`（与判定行同一套码）。 */
+    /* basisWhy → 中文（只列这本账里会出现的几档，认不出的原样显示码） */
+    const BASIS_WHY_ZH = {
+      'ai-page-content': '网页内容判定',
+      'ai-win-coarse': '程序类别判定', 'ai-win-title': '标题判定',
+      'ai-win-sample': '抽样判定', 'ai-win-content': '正文判定', 'ai-win-vision': '读图判定',
+      'user-appeal': '申诉采纳',
+    };
+    const basisTextOf = it => (it.basisWhy
+      ? (BASIS_WHY_ZH[it.basisWhy] || it.basisWhy)
+      : '');
+    /* 「判据来源」= <b>那条结论本身</b>怎么建立的（`by`） */
+    const BY_HELP = {
+      title: '标题判定', content: '内容判定', sample: '抽样判定·文字', vision: '抽样判定·读图',
+      coarse: '程序类别判定', user: '申诉裁决', 'site-kind': '站点性质判定',
+      'page-rule': '网页名单命中', whitelist: '网页名单命中', 'page-ai': '网页模型判定',
+      'tool-site': '工具站免判', 'site-reuse': '同站降频复用',
+      block: '判块（Day）',
+    };
+    // basisWhy（细码）→ 结论来源那 10 档里的哪一档；决策依据类（名单/内置规则/缓存）没有结论来源。
+    const BY_WHY_OF = {
+      'ai-win-title': 'title', 'ai-win-content': 'content', 'ai-win-sample': 'sample',
+      'ai-win-vision': 'vision', 'ai-win-coarse': 'coarse',
+      'user-appeal': 'user', 'ai-page-content': 'page-ai',
+      'rule-tool-site': 'tool-site', 'cache-site-revisit-throttle': 'site-reuse',
+    };
+    function byTextOf(it) {
+      const bw = String((it && it.basisWhy) || '');
+      const side = String((it && it.target && it.target.src) || '');
+      if (bw === 'user-whitelist' || bw === 'user-blacklist'
+        || (bw === 'rule-live-stream' && side === 'browser')) {
+        if (side === 'browser') return BY_HELP['page-rule'];
+        return String(it.by || '');     // 桌面白/黑名单：保留修改前那一格的显示
+      }
+      if (BY_WHY_OF[bw]) return BY_HELP[BY_WHY_OF[bw]] || '';
+      // 其余旧取值：新行 by 是中文细标签，旧行 by 是英文码，认不出码就原样显示。
+      return BY_HELP[it.by] || String(it.by || '');
+    }
+
+    /* ── 状态 ──────────────────────────────────────────────────────────── */
+    const state = {
+      day: '', items: [], settings: null,
+      ledgerDays: [], usageDays: [],
+      // 已归档的日子明细已删（2026-12-06）：日期列表与跳转都要屏蔽它们。
+      archived: new Set(),
+      // 遮罩渲染耗时那一条通道（2026-10-16）：单独一个接口，和 items 按时间最近匹配。
+      renders: [],
+      pruned: false,
+      mode: 'kind',         // 'kind' 调用类别分类（默认）| 'time' 时间顺序
+      // 类别视图记住下钻的那一格（2026-12-08 照设计稿）：{ kind }
+      drill: { kind: null },
+    };
+    // 当前抽屉里的调用 ID（眼睛按钮的激活态，照设计稿）。
+    let activeCid = '';
+
+    function ymd(d) {
+      return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0')
+        + '-' + String(d.getDate()).padStart(2, '0');
+    }
+    function hms(ts) {
+      const d = new Date(ts);
+      const p = n => String(n).padStart(2, '0');
+      return p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
+    }
+    /**
+     * 这一条判的是谁：**软件进程**优先（浏览器那一档填的是 msedge / chrome 这种）。
+     *
+     * ⚠ 网页判定在 2026-10-14 之前**没有进程名**（扩展那时还没填这个字段）。
+     *   那批老记录归到「浏览器（旧记录）」一行 —— 不兜底的话它们会按域名各占一行，
+     *   和新的 `msedge` 混在一起，看着就像"qianwen 不属于浏览器"（用户 2026-10-14 问的正是这个）。
+     *   它们 30 天后随保留期自己消失。
+     */
+    const whoOf = it => {
+      const t = it.target || {};
+      // 申诉档先判：桌面申诉的 app 里有历史脏值（申诉记录键），不能拿它当行名。
+      // 申诉也不属于「白名单/工具站审核」，单列（2026-12-09）。
+      if (it.kind === 'appeal' || it.kind === 'apx-img') {
+        return t.src === 'desktop' ? '桌面申诉' : '网页申诉';
+      }
+      if (t.app) return t.app;
+      // 服务端发起的浏览器侧判定（站点性质审核 / 工具站复核）没有进程名：
+      // 按域名分行会让每个新站单独占一行，统一归到「Foxus」（2026-12-09 用户定）。
+      if (it.kind === 'site-kind' || it.kind === 'tool-site') return 'Foxus端口(白名单/工具站审核)';
+      if (t.host && t.src === 'browser') return 'Foxus端口';
+      if (t.host) return t.host;
+      // ⚠ 别写"（没记）"—— 那听着像漏了字段，其实有的档**本来就没有窗口目标**：
+      //   判块那一档判的是**时间块**，不是某个窗口。把这一档的性质写出来（用户 2026-10-14
+      //   要求"用指代准确的语言，字段名更是如此"）。
+      if (kindOf(it) === 'dev') return '开发调试（开发工具干跑）';
+      if (it.kind === 'block') return '（判时间块：没有 app / cls / title）';
+      // V1 / V2（2026-11-05；2026-11-08 用户定：归类只写名字，不带"几个窗口/几块"）：
+      // 那两档一次调用处理一批窗口或块，没有单个 app/title。数量改到「目标」列里跟时段一起显示。
+      if (it.kind === 'window-name' || it.kind === 'v1-rerun') {
+        return 'Day 窗口命名 V1';
+      }
+      if (it.kind === 'block-name' || it.kind === 'v2-rerun') {
+        return 'Day 块命名 V2';
+      }
+      return '【app/host均为空】';
+    };
+
+    /**
+     * 目标那一列：**有什么写什么**，顺序是 进程 · 域名 · 类名 · 标题。
+     *
+     * ⚠ 网页那一档**必须把域名带上**（2026-10-14 修）：它的 `app` 是浏览器本身
+     *   （msedge），不带域名的话整屏都是"msedge · 某某标题"，**看不出是哪个站**。
+     *   而"进程"那一列问的是软件，"这一页是哪个站"是另一个维度 —— 两个都要有。
+     */
+    /**
+     * 命名那两档的目标列（2026-11-08 用户定）：写**时段 + 数量**，不写"几个窗口 / 几块"这种笼统话。
+     *   11-07/17:56-18:29 18:32-19:25/块数3
+     *   11-07/09:25-10:20/窗口数20
+     *   · 日期取这批时段的日期；跨天时每个时段各带自己的日期。
+     *   · 2026-11-08 之前的老记录没有 `target.ranges`，只写数量。
+     */
+    function nameRangeText(it) {
+      const t = it.target || {};
+      const unit = (it.kind === 'window-name' || it.kind === 'v1-rerun') ? '窗口数' : '块数';
+      const n = (Number.isFinite(t.n) ? t.n : 0) || '若干';
+      const rs = (Array.isArray(t.ranges) ? t.ranges : [])
+        .filter(r => Array.isArray(r) && Number.isFinite(r[0]) && Number.isFinite(r[1]));
+      if (!rs.length) return unit + n;
+      const p = x => String(x).padStart(2, '0');
+      const md = ts => { const d = new Date(ts); return p(d.getMonth() + 1) + '-' + p(d.getDate()); };
+      const hm = ts => { const d = new Date(ts); return p(d.getHours()) + ':' + p(d.getMinutes()); };
+      const days = new Set(rs.map(r => md(r[0])));
+      const body = days.size === 1
+        ? rs.map(r => hm(r[0]) + '-' + hm(r[1])).join(' ')
+        : rs.map(r => md(r[0]) + ' ' + hm(r[0]) + '-' + hm(r[1])).join(' ');
+      return (days.size === 1 ? [...days][0] + '/' : '') + body + '/' + unit + n;
+    }
+
+    /* ── 拉数据 ────────────────────────────────────────────────────────── */
+    async function load() {
+      let d;
+      try {
+        d = await (await fetch('/api/ai-calls?day=' + encodeURIComponent(state.day))).json();
+      } catch (e) {
+        $('primaryTableContainer').innerHTML = '<div class="empty2">本地服务连接失败。请重启 Foxus 后再试。</div>';
+        $('primaryFootnote').innerHTML = '';
+        skDone();
+        return false;
+      }
+      if (d.error) {
+        $('primaryTableContainer').innerHTML = '<div class="empty2">' + esc(d.error) + '</div>';
+        $('primaryFootnote').innerHTML = '';
+        skDone();
+        return false;
+      }
+      state.items = d.items || [];
+      // 判定明细已按保留期删除（2026-12-03）：总账与运行日志都空，且服务确认已删。
+      state.pruned = !!d.pruned && !state.items.length;
+      // ⚠ 遮罩渲染耗时是**另一条通道**来的（外壳 POST 给服务，见 render-log.mjs）——
+      //   它和 AI 调用不是一一对应（一次调用可能对应多次遮罩显示），所以按**时间最近**匹配：
+      //   判定给出"拦"之后几百毫秒内那次渲染，才是这一行的最后一棒。
+      try {
+        const rd = await (await fetch('/api/mask-render?day=' + encodeURIComponent(state.day))).json();
+        state.renders = (rd && rd.items) || [];
+      } catch (e) { state.renders = []; }
+      state.ledgerDays = d.days || [];
+      state.archived = new Set(d.archived || []);
+      // 服务端遇到归档日会回退到最近可用的一天（2026-12-06）：跟着改，别让日期按钮
+      // 和表格内容对不上。
+      if (d.day && d.day !== state.day) state.day = d.day;
+      // 保留期文案要用设置里的月份数；用量账只用来补日期下拉（早于总账的日子）
+      try { state.settings = await (await fetch('/api/settings')).json(); } catch (e) { state.settings = null; }
+      try {
+        const u = await (await fetch('/api/usage')).json();
+        const arr = (u && u.days) || [];
+        state.usageDays = arr.map(x => x.day).filter(Boolean);
+      } catch (e) { state.usageDays = []; }
+      // ⚠ 台账自检与外壳心跳已于 2026-11-10 搬到「存储与台账」页 —— 那边一张表说清
+      //   文件在哪、多大、留多久、今天写没写；这里不再重复一份（两份必然漂移）。
+      fillDays();
+      renderAll();
+      skDone();
+      return true;
+    }
+
+    /**
+     * 日期下拉列哪些天。
+     *
+     * ⚠ **两个来源都要并进来**（2026-10-14 用户要的"想看前几天的统计效果"）：
+     *   · AI 总账有文件的天（有明细可以点进去）；
+     *   · **用量账有记录的天**（只有次数、点不进去）。
+     *   AI 总账 2026-10-14 才建起来 —— 只列它的话前几天**根本选不到**，
+     *   而"看前几天的统计"正是他要的（那个下拉一开始就是这么漏掉的）。
+     */
+    function fillDays() {
+      const today = ymd(new Date());
+      const arch = state.archived || new Set();
+      const all = [...new Set([today, ...(state.ledgerDays || []), ...(state.usageDays || [])])]
+        .filter(d => d && !arch.has(d)).sort().reverse();
+      state.allDays = all;
+      const b = $('dayBtn');
+      if (b) b.textContent = String(state.day || '').replace(/-/g, '/');
+      // 左右键只跨**有记录的日子**（2026-11-09 与「异常记录」同一套）。
+      const cur = state.day;
+      if ($('prev')) $('prev').disabled = !all.some(d => d < cur);
+      if ($('next')) $('next').disabled = !all.some(d => d > cur);
+      // ⚠ 不关日历：自动刷新每 10 秒跑一次 load()，这里一关，用户点开日历
+      //   还没选就被合上了。
+    }
+
+    /** 换一天：顺带清掉下钻与抽屉（同一天的自动刷新不清，见 load）。 */
+    function setDay(d) {
+      state.day = d;
+      state.drill = { app: null, kind: null };
+      closeDrawer();
+      load();
+    }
+
+    /** 跳到上一 / 下一个**有记录**的日子；没有就停在原地（2026-11-09）。 */
+    function stepDay(dir) {
+      const days = state.allDays || [];
+      const cur = state.day;
+      let target = '';
+      if (dir < 0) {
+        for (const d of days) { if (d < cur && (!target || d > target)) target = d; }
+      } else {
+        for (const d of days) { if (d > cur && (!target || d < target)) target = d; }
+      }
+      if (target) setDay(target);
+    }
+
+    /** 日期按钮上那行字就是日期本身（2026-11-09 用户定：不再加「今天 / 昨天」）。 */// ── 日期日历（2026-10-21）：按钮点开、只能选**有记录**的那天 ─────────
+    const DP = { month: '' };
+
+    function openDayPop() {
+      const pop = $('dayPop');
+      if (!pop) return;
+      if (!pop.hidden) { pop.hidden = true; return; }
+      DP.month = (state.day || ymd(new Date())).slice(0, 7);
+      pop.hidden = false;
+      renderDayPop();
+    }
+
+    /* 单日日历的实现已统一到 `shared/js/ui-kit.js`（`UIK.calPopHtml`），本页不再自备一份。 */
+
+    function renderDayPop() {
+      const pop = $('dayPop');
+      if (!pop) return;
+      const [y, m] = DP.month.split('-').map(Number);
+      pop.innerHTML = UIK.calPopHtml({
+        y, m, selected: state.day, allow: new Set(state.allDays || []),
+        hint: '', dayAttr: 'day', actAttr: 'dp',
+      });
+      pop.onclick = e => {
+        const day = e.target.closest('.calcell');
+        if (day && !day.classList.contains('disabled')) {
+          pop.hidden = true;
+          setDay(day.dataset.day);
+          return;
+        }
+        const act = e.target.closest('[data-dp]');
+        if (!act) return;
+        const a = act.dataset.dp;
+        if (a === 'close') { pop.hidden = true; return; }
+        if (a === 'today') {
+          const t = ymd(new Date());
+          if ((state.allDays || []).includes(t)) { pop.hidden = true; setDay(t); }
+          return;
+        }
+        let [y2, m2] = DP.month.split('-').map(Number);
+        m2 += a === 'next' ? 1 : -1;
+        if (m2 === 0) { m2 = 12; y2--; } else if (m2 === 13) { m2 = 1; y2++; }
+        DP.month = y2 + '-' + String(m2).padStart(2, '0') + '-01';
+        renderDayPop();
+      };
+    }
+
+    /* ── 渲染（2026-12-08 照设计稿：单卡片 + 下钻面板）─────────────────── */
+    const skb = w => '<span class="skb" style="width:' + w + '"></span>';
+
+    /** 首屏骨架：按默认视图摆 3×3 类别矩阵。 */
+    function renderSkeleton() {
+      $('dayBtn').innerHTML = skb('64px');
+      $('viewMetaBadge').innerHTML = skb('85px');
+      const th = '<div class="mx-th"><span>' + skb('56px') + '</span><span>' + skb('26px') + '</span></div>';
+      const cell = '<div class="mx-cell"><span class="mx-label">' + skb('40%') + '</span>'
+        + '<span class="mx-count">' + skb('20px') + '</span></div>';
+      $('primaryTableContainer').innerHTML = '<div class="mx-box"><div class="mx-hd">'
+        + th.repeat(3) + '</div><div class="mx-grid">' + cell.repeat(9) + '</div></div>';
+      $('primaryFootnote').innerHTML = skb('96px');
+      skHold();
+    }
+
+    function renderAll() {
+      renderPrimary();
+    }
+
+    /** 数据里实际出现的类别（子档已并入所属类别），按 KIND_ORDER 排，认不出的追加在后。 */
+    function kindsOf(items) {
+      const seen = new Set(items.map(x => kindClass(kindOf(x))));
+      const kinds = KIND_ORDER.filter(k => seen.has(k));
+      for (const k of seen) if (!kinds.includes(k)) kinds.push(k);
+      return kinds;
+    }
+
+    function renderPrimary() {
+      const box = $('primaryTableContainer');
+      const foot = $('primaryFootnote');
+      const panel = $('drillPanel');
+      const badge = $('viewMetaBadge');
+      const items = state.items;
+
+      for (const [id, m] of [['mTime', 'time'], ['mKind', 'kind']]) {
+        const b = $(id);
+        b.classList.toggle('active', state.mode === m);
+        b.setAttribute('aria-selected', state.mode === m ? 'true' : 'false');
+      }
+
+      if (state.pruned) {
+        const days = Math.round(Number(state.settings && state.settings.retentionDays)) || 15;
+        box.innerHTML = '<div class="empty2">' + esc(FOCUS_COPY.deleted.judgement(days)) + '</div>';
+        foot.innerHTML = '';
+        panel.hidden = true;
+        badge.textContent = '';
+        return;
+      }
+
+      if (state.mode === 'time') {
+        panel.hidden = true;
+        const rows = items.filter(x => x.kind !== 'block');
+        const blockN = items.filter(x => x.kind === 'block').length;
+        const shown = Math.min(rows.length, MAX_ROWS);
+        badge.textContent = '时间倒序 · ' + rows.length + ' 条记录';
+        if (!rows.length) {
+          box.innerHTML = '<div class="empty2">当前单元格无记录</div>';
+          foot.innerHTML = '';
+          return;
+        }
+        box.innerHTML = detailTableHtml(rows.slice(0, shown));
+        foot.innerHTML = detailFootHtml(rows.length, shown, true, blockN);
+        return;
+      }
+
+      if (!items.length) {
+        box.innerHTML = '<div class="empty2">当日无 AI 调用记录</div>';
+        foot.innerHTML = '';
+        panel.hidden = true;
+        badge.textContent = '';
+        return;
+      }
+
+      const kinds = kindsOf(items);
+      const drill = state.drill.kind;
+      badge.textContent = kinds.length + ' 个类别 · ' + items.length + ' 条调用';
+      box.innerHTML = kindMatrixHtml(items, drill);
+      foot.innerHTML = '<div>点击表中数字查看详情</div>';
+      renderDrill();
+    }
+
+    /** 调用类别矩阵（2026-12-09 用户定）：九类全部列出，3×3，0 次的灰色不可点；
+     *  类别子档已由 kindClass 并入。历史停用档当天有数据时追加在后（仍按三列排）。
+     *  进程 / 域名 / 标题不在这里分组，它们属于每条记录自己的目标（下钻表里看）。 */
+    function kindMatrixHtml(items, drill) {
+      const counts = {};
+      for (const it of items) {
+        const k = kindClass(kindOf(it));
+        counts[k] = (counts[k] || 0) + 1;
+      }
+      const list = KIND_ORDER.slice();
+      for (const k of Object.keys(counts)) if (!list.includes(k)) list.push(k);
+      while (list.length % 3) list.push('');
+      const th = '<div class="mx-th"><span>调用类别</span><span>调用次数</span></div>';
+      const cells = list.map(k => {
+        if (!k) return '<div class="mx-cell zero"></div>';
+        const n = counts[k] || 0;
+        const cls = 'mx-cell' + (n ? ' on' : ' zero') + (drill && drill.kind === k ? ' sel' : '');
+        return '<div class="' + cls + '"' + (n ? ' data-kind="' + esc(k) + '"' : '') + '>'
+          + '<span class="mx-label">' + esc(KIND_ZH[k] || k || '未分类') + '</span>'
+          + '<span class="mx-count">' + n + '</span></div>';
+      }).join('');
+      return '<div class="mx-box"><div class="mx-hd">' + th.repeat(3) + '</div>'
+        + '<div class="mx-grid">' + cells + '</div></div>';
+    }
+
+    /** 下钻面板：面包屑 + 条数 + 明细表（照设计稿，嵌在同一卡片里）。 */
+    function renderDrill() {
+      const panel = $('drillPanel');
+      const d = state.drill.kind;
+      if (!d) { panel.hidden = true; return; }
+      const rows = d.kind
+        ? state.items.filter(x => kindClass(kindOf(x)) === d.kind)
+        : state.items;
+      const kindName = d.kind ? (KIND_ZH[d.kind] || d.kind) : '全部';
+      $('drillBreadcrumb').innerHTML = '<span>' + esc(kindName) + '</span>';
+      const shown = Math.min(rows.length, MAX_ROWS);
+      $('drillCountPill').textContent = '共计 ' + rows.length + ' 条 · 当前展示 ' + shown + ' 条';
+      $('secondaryTableContainer').innerHTML = classTableHtml(rows.slice(0, shown), d.kind);
+      $('drillFootnote').innerHTML = detailFootHtml(rows.length, shown, false, 0);
+      panel.hidden = false;
+    }
+
+    /**
+     * 明细表下方那几句固定说明（原页面的文案，2026-12-08 按要求保留）。
+     * @param withBlockNote 时间顺序视图专用：说明判块为什么不在这一列
+     */
+    function detailFootHtml(total, shown, withBlockNote, blockN) {
+      return '';
+    }
+
+    /**
+     * 时间顺序视图（2026-12-09 用户定稿）：跨类别的**事件流水**，只有 7 列。
+     * 详细字段看各类别的下钻表；这里回答的是"这一刻发生了什么、先后顺序"。
+     * 「调用类别」一列让每行可识别 —— 以前没有这一列，只能从目标猜是哪一类调用。
+     */
+    /** 时间视图的判定：按行所属类别取同一套文案（放行/拦截、采纳/驳回、全部采用…）。 */
+    function timelineBadge(it) {
+      const k = kindClass(kindOf(it));
+      if (k === 'appeal') return appealBadge(it);
+      if (k === 'window-name' || k === 'block-name') return verdictBadge(it);
+      if (k === 'page' || k === 'deepen' || k === 'sample') {
+        const a = it.action || judgedAction(it);
+        return a ? actionBadge(a) : '<span class="count-zero">—</span>';
+      }
+      return '<span class="count-zero">—</span>';
+    }
+
+    /** 时间视图的目标：按行所属类别选目标形态（网页 = 域名·标题，程序类别 = 进程）。 */
+    function timelineTargetCell(it) {
+      const k = kindClass(kindOf(it));
+      const key = k === 'page' ? 'targetPage'
+        : k === 'coarse' ? 'targetProc'
+          : k === 'window-name' ? 'targetNameV1'
+            : k === 'block-name' ? 'targetNameV2'
+              : k === 'tool-site' ? 'targetHost'
+                : k === 'appeal' ? 'targetAppeal' : 'targetWin';
+      return classTargetCell(it, key);
+    }
+
+    function detailTableHtml(rows) {
+      rows = rows.slice().sort((a, b) => b.ts - a.ts);
+      const colg = '<colgroup><col style="width:7%"><col style="width:10%">'
+        + '<col style="width:34%"><col style="width:8%">'
+        + '<col style="width:30%"><col style="width:6%"><col style="width:5%"></colgroup>';
+      const head = '<table>' + colg + '<thead><tr>'
+        + '<th class="th-wrap">时间</th><th class="th-wrap">调用类别</th>'
+        + '<th class="th-wrap">目标（进程 · 域名 · 标题）</th><th class="th-wrap">判定</th>'
+        + '<th class="th-wrap">理由 / 失败原因</th><th class="num-col th-wrap">模型耗时</th>'
+        + '<th class="th-wrap">AI 往来</th>'
+        + '</tr></thead><tbody>';
+      const body = rows.map(it => {
+        const bad = !it.ok;
+        const reason = bad ? String(it.err || '') : String(it.r || '');
+        return '<tr>'
+          + '<td style="white-space:nowrap"><div style="display:inline-flex;align-items:center;gap:5px">'
+          + (bad ? '<span class="err-icon" title="调用异常">!</span>' : '')
+          + '<span>' + esc(hms(it.ts)) + '</span></div></td>'
+          + '<td class="cell-wrap">' + esc(KIND_ZH[kindClass(kindOf(it))] || kindOf(it) || '未分类') + '</td>'
+          + timelineTargetCell(it)
+          + '<td>' + timelineBadge(it) + cmpButton(it) + '</td>'
+          + '<td class="cell-wrap">' + (reason ? esc(reason) : '<span class="hint">—</span>') + '</td>'
+          + '<td class="num-col">' + secText(it.ms) + '</td>'
+          + eyeCell(it)
+          + '</tr>';
+      }).join('');
+      return head + body + '</tbody></table>';
+    }
+
+    /* ── 二级表：具体是哪几次 ──────────────────────────────────────────── */
+    /**
+     * 按调用类别渲染的下钻表（2026-12-09 用户定稿：每类一套表头）。
+     * [列键, 表头文字, 宽度%]；宽度总和 100。
+     * 时间顺序视图仍用上面那张混合列的表（它是跨类别的流水）。
+     */
+    /* 桌面窗口类别的中文名（术语表 2026-10-04 定稿）；keep = 用户选了「保持当前类别」。 */
+    const CAT_ZH = {
+      entertainment: '娱乐', work: '办公学习', neutral: '中性软件',
+      system: '系统', keep: '保持当前类别',
+      // 站点性质（2026-12-09）：申诉裁决的原类别 / 用户申诉类别用它
+      life: '生活 / 政务 / 金融', trade: '交易', mixed: '混合',
+      entertain: '娱乐 / 消遣',
+      // 网页申诉（2026-12-09）：原判分心、申诉为非分心
+      distract: '分心内容', ok: '非分心内容'
+    };
+
+    const CLASS_COLS = {
+      page: [
+        ['time', '时间', 7], ['targetPage', '目标（域名 · 标题）', 28],
+        ['verdict', '判定', 7], ['d', '分心倾向', 6], ['c', '判定把握', 6],
+        ['basis', '决策依据', 10], ['reason', '理由 / 失败原因', 23],
+        ['ms', '模型耗时', 8], ['ai', 'AI 往来', 5],
+      ],
+      coarse: [
+        ['time', '时间', 8], ['targetProc', '目标（进程）', 27],
+        ['cat', '类别', 10], ['c', '判定把握', 8],
+        ['reason', '理由 / 失败原因', 34], ['ms', '模型耗时', 8], ['ai', 'AI 往来', 5],
+      ],
+      appeal: [
+        ['time', '时间', 8], ['targetAppeal', '目标（进程 · 域名 · 标题）', 32],
+        ['oldCat', '原类别', 10], ['wantCat', '用户申诉类别', 12], ['appeal', '判定', 8],
+        ['reason', '理由 / 失败原因', 20], ['ms', '模型耗时', 5], ['ai', 'AI 往来', 5],
+      ],
+      'site-kind': [
+        ['time', '时间', 7], ['targetSite', '目标（进程 · 域名 · 标题）', 30],
+        ['cat', '类别', 8], ['c', '判定把握', 7], ['reason', '理由 / 失败原因', 36],
+        ['ms', '模型耗时', 7], ['ai', 'AI 往来', 5],
+      ],
+      deepen: [
+        ['time', '时间', 7], ['targetWin', '目标（进程 · 域名 · 标题）', 26],
+        ['verdict', '判定', 7], ['d', '分心倾向', 6], ['c', '判定把握', 6],
+        ['reason', '理由 / 失败原因', 36], ['ms', '模型耗时', 7], ['ai', 'AI 往来', 5],
+      ],
+      'window-name': [
+        ['time', '时间', 9], ['targetNameV1', '目标（时间跨度/窗口数）', 38],
+        ['verdict', '判定', 10], ['reason', '理由 / 失败原因', 27],
+        ['ms', '耗时', 8], ['ai', 'AI 往来', 8],
+      ],
+      'block-name': [
+        ['time', '时间', 9], ['targetNameV2', '目标（时间跨度/活动块数）', 38],
+        ['verdict', '判定', 10], ['reason', '理由 / 失败原因', 27],
+        ['ms', '耗时', 8], ['ai', 'AI 往来', 8],
+      ],
+      sample: [
+        ['time', '时间', 7], ['targetWin', '目标（进程 · 域名 · 标题）', 28],
+        ['verdict', '判定', 6], ['d', '分心倾向', 5], ['c', '判定把握', 5],
+        ['reason', '理由 / 失败原因', 30], ['grab', '抓屏', 4], ['ms', '模型耗时', 6],
+        ['mask', '遮罩', 4], ['ai', 'AI 往来', 5],
+      ],
+      // 工具站复核（2026-12-09 用户定稿）。
+      'tool-site': [
+        ['time', '时间', 8], ['targetHost', '目标（域名）', 34],
+        ['cat', '类别', 9], ['c', '判定把握', 8], ['reason', '理由 / 失败原因', 24],
+        ['ms', '模型耗时', 9], ['ai', 'AI 往来', 8],
+      ],
+    };
+
+    /** 眼睛按钮：查这次调用的完整往来。 */
+    function eyeCell(it) {
+      return '<td style="text-align:center">' + (it.cid
+        ? '<button type="button" class="eye-btn' + (activeCid === it.cid ? ' is-active' : '') + '"'
+        + ' data-cid="' + esc(it.cid) + '" title="查看提示词与模型响应报文"'
+        + ' aria-label="查看 AI 往来报文">'
+        + '<svg class="icon sm" viewBox="0 0 24 24" fill="none" stroke="currentColor"'
+        + ' stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'
+        + '<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>'
+        + '<circle cx="12" cy="12" r="3"></circle></svg></button>'
+        : '<span class="hint">—</span>') + '</td>';
+    }
+
+    /** 每类的目标列：主行 + 副行（命名档用时间跨度与数量，没有副行）。 */
+    function classTargetCell(it, key) {
+      const t = it.target || {};
+      const naming = (key === 'targetNameV1' || key === 'targetNameV2');
+      let main, sub = '';
+      if (naming) { main = nameRangeText(it); }
+      else if (key === 'targetPage') { main = t.host || whoOf(it); sub = t.title || ''; }
+      else if (key === 'targetHost') { main = t.host || whoOf(it); }
+      else if (key === 'targetProc') { main = t.app || whoOf(it); }
+      else if (key === 'targetAppeal') {
+        main = [t.host, t.title].filter(Boolean).join(' · ') || whoOf(it);
+      } else {
+        main = [t.app, t.host, t.cls].filter(Boolean).join(' · ') || whoOf(it);
+        sub = t.title || '';
+      }
+      const full = main + (sub ? ' · ' + sub : '')
+        + (naming && it.cid ? '（调用 ID：' + it.cid + '）' : '');
+      return '<td><div class="cell-target" title="' + esc(full) + '">'
+        + '<span class="target-main">' + esc(main) + '</span>'
+        + (sub ? '<span class="target-sub">' + esc(sub) + '</span>' : '')
+        + '</div></td>';
+    }
+
+    /** 申诉的判定：采纳 / 驳回（2026-12-09 用户定的说法）；调用失败不算裁决。 */
+    function appealBadge(it) {
+      if (it.ok === false) {
+        return '<span class="verdict-tag verdict-warn">调用失败</span>';
+      }
+      const adopted = it.action === 'pass';
+      return '<span class="verdict-tag ' + (adopted ? 'verdict-allow' : 'verdict-warn') + '">'
+        + (adopted ? '采纳' : '驳回') + '</span>';
+    }
+
+    /**
+     * 桌面内容 / 抽样判定的「判定」：账本这一趟只记了分数，拦/放由上层按门槛定。
+     * 这里用**同一套门槛**现算（与 window-judge 的 outcomeOf 同口径），只回答
+     * "按这次结论该不该拦"；被旧结论压住的那些行不代表最终动作。
+     */
+    function judgedAction(it) {
+      const s = state.settings || {};
+      const cc = Number(s.windowConfFloor) || 0.6;
+      const sc = Number(s.windowScoreFloor) || 0.6;
+      if (it.d == null || it.c == null) return '';
+      if (it.c < cc) return 'pass';            // 把握不够 → 放行（判不准一律放行）
+      return it.d >= sc ? 'mask' : 'pass';
+    }
+
+    function actionBadge(action) {
+      if (action === 'mask') return '<span class="verdict-tag verdict-bad">拦截</span>';
+      if (action === 'pass') return '<span class="verdict-tag verdict-allow">放行</span>';
+      return '<span class="count-zero">—</span>';
+    }
+
+    function classTableHtml(rows, cls) {
+      const cols = CLASS_COLS[cls] || CLASS_COLS['site-kind'];
+      const num = new Set(['d', 'c', 'grab', 'ms', 'mask']);
+      const colg = '<colgroup>' + cols.map(c => '<col style="width:' + c[2] + '%">').join('') + '</colgroup>';
+      const head = '<table>' + colg + '<thead><tr>'
+        + cols.map(c => '<th class="' + (num.has(c[0]) ? 'num-col ' : '') + 'th-wrap">' + esc(c[1]) + '</th>').join('')
+        + '</tr></thead><tbody>';
+      const body = rows.map(it => {
+        const bad = !it.ok;
+        const reason = bad ? String(it.err || '') : String(it.r || '');
+        const cell = key => {
+          switch (key) {
+            case 'time':
+              return '<td style="white-space:nowrap"><div style="display:inline-flex;align-items:center;gap:5px">'
+                + (bad ? '<span class="err-icon" title="调用异常">!</span>' : '')
+                + '<span>' + esc(hms(it.ts)) + '</span></div></td>';
+            case 'verdict': {
+              const a = it.action
+                || ((cls === 'deepen' || cls === 'sample') ? judgedAction(it) : '');
+              return '<td>' + (a ? actionBadge(a) : verdictBadge(it)) + cmpButton(it) + '</td>';
+            }
+            case 'appeal': return '<td>' + appealBadge(it) + '</td>';
+            case 'cat':
+              return '<td class="cell-wrap">' + (it.cat ? esc(it.cat) : '<span class="hint">—</span>') + '</td>';
+            case 'oldCat': {
+              const v = String(it.oldCat || '');
+              return '<td class="cell-wrap">' + (v ? esc(CAT_ZH[v] || v) : '<span class="hint">—</span>') + '</td>';
+            }
+            case 'wantCat': {
+              const v = String(it.wantCat || '');
+              return '<td class="cell-wrap">' + (v ? esc(CAT_ZH[v] || v) : '<span class="hint">—</span>') + '</td>';
+            }
+            case 'd':
+              return '<td class="num-col">' + (it.d != null ? it.d.toFixed(2) : '<span class="hint">—</span>') + '</td>';
+            case 'c':
+              return '<td class="num-col">' + (it.c != null ? it.c.toFixed(2) : '<span class="hint">—</span>') + '</td>';
+            case 'basis':
+              return '<td class="cell-wrap">' + (it.basisWhy ? esc(basisTextOf(it)) : '<span class="hint">—</span>') + '</td>';
+            case 'reason':
+              return '<td class="cell-wrap">' + (reason ? esc(reason) : '<span class="hint">—</span>') + '</td>';
+            case 'grab': return '<td class="num-col">' + grabCell(it) + '</td>';
+            case 'ms': return '<td class="num-col">' + secText(it.ms) + '</td>';
+            case 'mask': return '<td class="num-col">' + renderCell(it) + '</td>';
+            case 'ai': return eyeCell(it);
+            default: return classTargetCell(it, key);
+          }
+        };
+        return '<tr>' + cols.map(c => cell(c[0])).join('') + '</tr>';
+      }).join('');
+      return head + body + '</tbody></table>';
+    }
+
+    /**
+     * 二级表最多画多少行。
+     *
+     * ⚠ 2026-10-14 加**滚动容器**之后从 500 放宽到 3000（≈ 等于不限）：
+     *   那一版限制是因为"没有滚动、全渲染会拖垮页面"；现在容器只有 15 行高、
+     *   多的在里面滚，渲染几千行也就是几万个节点，扛得住，而**看全**正是他要的。
+     *   真到了几万行再考虑虚拟滚动 —— 别提前做。
+     */
+    const MAX_ROWS = 3000;
+
+    /** 模型名 / 规则名逐条对比的小弹窗。 */
+    function openCompare(it) {
+      closeDrawer();
+      const list = Array.isArray(it.items) ? it.items : [];
+      const p = x => String(x).padStart(2, '0');
+      const md = ts => { const d = new Date(ts); return p(d.getMonth() + 1) + '-' + p(d.getDate()); };
+      const hm2 = ts => { const d = new Date(ts); return p(d.getHours()) + ':' + p(d.getMinutes()); };
+      const range = x => (Number.isFinite(x.ts)
+        ? md(x.ts) + '/' + hm2(x.ts) + (Number.isFinite(x.end) ? '-' + hm2(x.end) : '')
+        : '—');
+      const cell = (name, used) => {
+        const t = String(name || '');
+        return '<td class="cmpname" title="' + esc(t) + '"><div class="cmpname-in">'
+          + '<span class="nm">' + (t ? esc(t) : '<span class="hint">（空）</span>') + '</span>'
+          + (used ? '<b class="used">（采用）</b>' : '')
+          + '</div></td>';
+      };
+      const rows = list.map(x => '<tr>'
+        + '<td class="mono" style="white-space:nowrap">' + esc(range(x)) + '</td>'
+        + cell(x.model, x.used === 'model')
+        + cell(x.rule, x.used !== 'model')
+        + '</tr>').join('');
+      $('dTitle').textContent = '模型 / 规则名 对比';
+      $('dMeta').textContent = hms(it.ts) + '　' + (KIND_ZH[it.kind] || it.kind) + '　共 ' + list.length + ' 条';
+      $('dBody').innerHTML = '<div class="tblwrap"><table class="table cmp-table">'
+        + '<colgroup><col style="width:150px"><col><col></colgroup>'
+        + '<tr><th>时间</th><th>模型名</th><th>规则名</th></tr>'
+        + rows + '</table></div>';
+      $('modal').classList.add('show');
+    }
+
+    /** 「判定」那一格：徽章样式照设计稿；命名档的徽章点开「模型 / 规则名 对比」。 */
+    function verdictBadge(it) {
+      const k = kindOf(it);
+      const naming = NAMING_KINDS.has(k);
+      let cls = '', text = '';
+      // 命名两档的失败行原来写「调用失败」（窄表那一版），这里保留同样的信息。
+      if (naming && !it.ok) { cls = 'verdict-bad'; text = '调用失败'; }
+      else if (naming && it.vok === true) { cls = 'verdict-adopt'; text = '全部采用'; }
+      else if (naming && it.vok === false) { cls = 'verdict-warn'; text = '存在退回'; }
+      else if (it.action === 'mask') { cls = 'verdict-bad'; text = '拦截'; }
+      else if (it.action === 'pass') { cls = 'verdict-allow'; text = '放行'; }
+      else return '<span class="count-zero">—</span>';
+      return '<span class="verdict-tag ' + cls + '">' + text + '</span>';
+    }
+
+    /**
+     * 命名两档的「N 条」对比入口（2026-11-08 窄表里的那个按钮，2026-12-08 搬到判定列）。
+     * 点开「模型 / 规则名 对比」弹窗；没有逐条对比数据就不画。
+     */
+    function cmpButton(it) {
+      if (!NAMING_KINDS.has(kindOf(it))) return '';
+      const n = Array.isArray(it.items) ? it.items.length : 0;
+      if (!n || !it.cid) return '';
+      return ' <button type="button" class="cmp-btn" data-cmp="' + esc(it.cid) + '">' + n + ' 条</button>';
+    }
+
+    /**
+     * 毫秒 → 「3.3s」。没有就是 `—`。
+     *
+     * ⚠ 2026-10-16 加这两列，为的是查"进页面十几秒才判出来"。在那之前，链条上只有
+     *   一个"抽样成功"的时间戳 —— **抓屏和模型两端全裹在它里面**，谁也说不清各占多少，
+     *   于是很自然地把锅算给"AI 慢"。实测一次：抓屏 3.3 秒、模型 3.3 秒，**两段一样贵**；
+     *   而模型当天的中位数其实只有 1 秒，那次是撞上了最慢的一笔。**两列必须并排看。**
+     * ⚠ `抓屏` 只有桌面抽样那几档有（判块、网页那几档压根不抓屏，是 null → `—`）。
+     *   按句柄抓失败、退回按清单重试的话，**两次都算进这个数**（那才是最慢的一条路）。
+     */
+    function secText(v) {
+      return (typeof v === 'number' && Number.isFinite(v))
+        ? '<span style="font-variant-numeric:tabular-nums">' + (v / 1000).toFixed(1) + 's</span>'
+        : '<span class="hint">—</span>';
+    }
+
+    /**
+     * 「抓屏」那一格：这一次抓屏（读窗口文字）花了多久。
+     * 2026-12-08 按用户要求不再提供悬停分段说明 —— 只显示总时长。
+     */
+    function grabCell(it) {
+      const v = it.grabMs;
+      return (typeof v === 'number' && Number.isFinite(v))
+        ? '<span class="tabular">' + (v / 1000).toFixed(1) + 's</span>'
+        : '<span class="hint">—</span>';
+    }
+
+    /** 判定 → 渲染之间允许多久算"同一次"。超过这个就当没有对应记录。 */
+    const RENDER_MATCH_MS = 10000;
+
+    /**
+     * 「遮罩」那一格：判定给出结果 → 遮罩画在屏幕上花了多久。
+     * 按时间最近匹配（那一路数据没有 cid）；匹配不上就是 `—`。
+     */
+    function renderCell(it) {
+      const rs = state.renders || [];
+      if (!rs.length || !it.ts) return '<span class="hint">—</span>';
+      let best = null;
+      for (const r of rs) {
+        const d = r.ts - it.ts;
+        if (d < -1000) continue;
+        if (d > RENDER_MATCH_MS) continue;
+        if (!best || d < best.d) best = { r, d };
+      }
+      if (!best) return '<span class="hint">—</span>';
+      return '<span class="tabular">' + best.r.ms + 'ms</span>';
+    }
+
+
+    /**
+     * AI 完整往来（点小眼睛）：当时发出去的提示词 + 模型的完整回答。
+     * ⚠ 2026-11-08 删除「Day AI 质量」时被连带删过一次（它当时挨着那一段），
+     *   症状是点小眼睛没反应、控制台报 openDetail is not defined。别再把它并进别的区块里。
+     * 2026-12-07：按设计稿改为右侧抽屉，标题与三个区块的文案照设计稿。
+     */
+    function openDrawer(title, blocks) {
+      $('drawerTitle').textContent = title;
+      $('drawerBody').innerHTML = blocks.map(b => '<div class="detail-block">'
+        + (b.label ? '<div class="detail-label">' + esc(b.label) + '</div>' : '')
+        + (b.html || ('<div class="detail-code">' + esc(b.content) + '</div>'))
+        + '</div>').join('');
+      $('detailDrawer').classList.add('open');
+      $('drawerBackdrop').classList.add('open');
+      $('detailDrawer').setAttribute('aria-hidden', 'false');
+      document.body.style.overflow = 'hidden';
+    }
+
+    function closeDrawer() {
+      const had = !!activeCid;
+      activeCid = '';
+      $('detailDrawer').classList.remove('open');
+      $('drawerBackdrop').classList.remove('open');
+      $('detailDrawer').setAttribute('aria-hidden', 'true');
+      document.body.style.overflow = '';
+      if (had) renderAll();
+    }
+
+    async function openDetail(cid, day) {
+      openDrawer('AI 往来报文', []);
+      let it;
+      try {
+        const r = await fetch('/api/ai-call?day=' + encodeURIComponent(day || state.day)
+          + '&cid=' + encodeURIComponent(cid));
+        it = await r.json();
+        if (it.error) throw new Error(it.error);
+      } catch (e) {
+        openDrawer('AI 往来报文', [{ label: '模型原始响应', content: String(e.message || e) }]);
+        return;
+      }
+      const t = it.target || {};
+      const appealK = (it.kind === 'appeal' || it.kind === 'apx-img');
+      const meta = {
+        timestamp: ymd(new Date(it.ts)) + ' ' + hms(it.ts),
+        target: (appealK ? [t.host, t.title].filter(Boolean).join(' · ')
+          : [t.app, t.host].filter(Boolean).join(' · ')) || whoOf(it),
+        subtitle: (appealK ? '' : (t.title || '')) || KIND_ZH[it.kind] || it.kind || '',
+        basis: basisTextOf(it) || '',
+        source: byTextOf(it) || '',
+        latency: it.ms != null ? (it.ms / 1000).toFixed(1) + 's' : '',
+      };
+      const promptText = (it.prompt || []).map(m => {
+        const role = String(m.role || '');
+        return '[' + (role ? role[0].toUpperCase() + role.slice(1) : '') + '] ' + (m.text || '');
+      }).join('\n\n');
+      const blocks = [
+        { label: '请求元数据', content: JSON.stringify(meta, null, 2) },
+        { label: '发送提示词（System + User Prompt）', content: promptText || '—' },
+        { label: '模型原始响应', content: it.reply || '（无响应内容）' },
+      ];
+      if (it.err) blocks.push({ label: '失败原因', content: String(it.err) });
+      if (it.r) blocks.push({ label: '判定理由', content: String(it.r) });
+      if (Array.isArray(it.items) && it.items.length) {
+        blocks.push({ label: '逐项判定结果', html: itemsTable(it) });
+      }
+      if (it.thinking) blocks.push({ label: '模型思考内容', content: String(it.thinking) });
+      activeCid = cid;
+      renderAll();
+      openDrawer('AI 请求与响应记录 · ' + hms(it.ts), blocks);
+    }
+
+    /** 这一次调用判过的每一条：命名两档用表格，其余档一行一条 JSON。 */
+    function itemsTable(it) {
+      const list = Array.isArray(it.items) ? it.items : [];
+      if (!NAMING_KINDS.has(kindOf(it))) {
+        return '<div class="detail-code">' + esc(list.map(x => JSON.stringify(x)).join('\n')) + '</div>';
+      }
+      const rows = list.map(x => '<tr>'
+        + '<td class="mono">' + esc(Number.isFinite(x.ts)
+          ? hms(x.ts).slice(0, 5) + (Number.isFinite(x.end) ? '-' + hms(x.end).slice(0, 5) : '') : '—') + '</td>'
+        + '<td>' + esc(x.model || '（空）') + (x.used === 'model' ? '<b style="color:var(--ok)">（采用）</b>' : '') + '</td>'
+        + '<td>' + esc(x.rule || '（空）') + (x.used !== 'model' ? '<b style="color:var(--ok)">（采用）</b>' : '') + '</td>'
+        + '</tr>').join('');
+      return '<div class="tblwrap"><table class="table">'
+        + '<tr><th>时间</th><th>模型名</th><th>规则名</th></tr>' + rows + '</table></div>';
+    }
+
+    /* ── 事件 ──────────────────────────────────────────────────────────── */
+    $('dayBtn').addEventListener('click', openDayPop);
+    $('prev').addEventListener('click', () => stepDay(-1));
+    $('next').addEventListener('click', () => stepDay(1));
+    $('reload').addEventListener('click', async () => {
+      const ok = await load();
+      if (ok) refreshToast('判定详情已刷新 · ' + refreshTime());
+      else refreshToast('刷新异常，请稍后再试', true);
+    });
+    $('viewTabs').addEventListener('click', e => {
+      const b = e.target.closest('.seg-tab');
+      if (!b) return;
+      state.mode = b.dataset.view;
+      renderAll();
+    });
+    // 主表：点数字下钻；再点同一格取消（照设计稿）。
+    // ⚠ 点了不自动滚动页面（用户 2026-10-14 明确要求）：视口留在原处。
+    $('primaryTableContainer').addEventListener('click', e => {
+      const c = e.target.closest('.mx-cell[data-kind]');
+      if (!c) return;
+      const kind = c.dataset.kind || '';
+      const cur = state.drill.kind;
+      if (cur && (cur.kind || '') === kind) state.drill.kind = null;
+      else state.drill.kind = { kind };
+      renderAll();
+    });
+    // 明细表（时间顺序与下钻面板共用）：眼睛开抽屉，命名档徽章开对比弹窗
+    function bindDetailClicks(box) {
+      box.addEventListener('click', e => {
+        const c = e.target.closest('[data-cmp]');
+        if (c) {
+          const it = state.items.find(x => x.cid === c.dataset.cmp);
+          if (it) openCompare(it);
+          return;
+        }
+        const b = e.target.closest('.eye-btn');
+        if (b) openDetail(b.dataset.cid);
+      });
+    }
+    bindDetailClicks($('primaryTableContainer'));
+    bindDetailClicks($('secondaryTableContainer'));
+    $('mclose').addEventListener('click', () => $('modal').classList.remove('show'));
+    $('modal').addEventListener('click', e => { if (e.target === $('modal')) $('modal').classList.remove('show'); });
+    $('drawerCloseBtn').addEventListener('click', closeDrawer);
+    $('drawerBackdrop').addEventListener('click', closeDrawer);
+    document.addEventListener('keydown', e => {
+      if (e.key !== 'Escape') return;
+      $('modal').classList.remove('show');
+      closeDrawer();
+    });
+
+    // 自动刷新：固定每 10 秒（2026-11-09 用户定：不要勾选框，与异常记录页一致）。
+    // ⚠ 刷新只重画内容，**不动日期与下钻筛选** —— 否则你刚翻到前天、刚点进某个进程，
+    //   就会被刷新拽回原样。
+    setInterval(() => { if (!document.hidden) load(); }, 10000);
+
+    state.day = ymd(new Date());
+    // 嵌入开发者维护页（2026-11-30）：收起自己的大标题，导航交给外层。
+    if (new URLSearchParams(location.search).get('embed') === '1') document.body.classList.add('embed');
+    // 深链（2026-11-09）：异常记录里点「关联调用」直接打开这一次的完整往来。
+    // 例：/judgement?cid=ext-xxx&day=2026-11-09
+    {
+      const qs = new URLSearchParams(location.search);
+      const cid = qs.get('cid') || '';
+      const day = qs.get('day') || '';
+      if (/^\d{4}-\d{2}-\d{2}$/.test(day)) state.day = day;
+      renderSkeleton();
+      load().then(() => { if (cid) openDetail(cid, day || state.day); });
+    }
+  </script>
+</body>
+
+</html>

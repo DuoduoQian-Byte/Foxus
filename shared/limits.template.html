@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Foxus · 变量总表</title>
+<link rel="stylesheet" href="/styles/tokens.css">
+<link rel="stylesheet" href="/styles/components.css">
+<script src="/js/refresh-toast.js"></script>
+<style>
+  /* 只写本页布局：页头 / 卡片 / 表格 / 提示条 / 按钮都来自 components.css */
+  /* 全站文字允许选中复制（2026-10-26 用户定）。 */
+  *, *::before, *::after { -webkit-user-select: text; user-select: text; }
+  *{box-sizing:border-box}
+  /* 搜索过滤会让行数增减，页级滚动条随之出现 / 消失；留槽，避免整页横向重排。 */
+  html{scrollbar-gutter:stable; height:100%}
+  /* 2026-12-08 用户定：整页不滚，标题/搜索行常驻，只让表格区内部滚动、表头吸顶。 */
+  body{margin:0; height:100%; overflow:hidden; display:flex; flex-direction:column;
+       background:var(--bg); color:var(--fg);
+       font:var(--t-3)/1.6 var(--font-sans)}
+  .page-main{flex:1; min-height:0; display:flex; flex-direction:column}
+  #problemsBox{flex:none}
+  .page-main > .card{flex:1; min-height:0; display:flex; flex-direction:column}
+
+  /* 标题行与搜索（2026-12-07 按用户给的设计稿）：标题、统计、版本在同一行，
+     搜索与刷新贴右；它们和表格同处一张卡片（见下方 .lvt-head）。 */
+  .lvt-head{display:flex; align-items:center; gap:12px; flex-wrap:wrap;
+            padding:14px var(--sp-4) 10px; flex:none}
+  .lvt-head h1{margin:0; font-size:var(--t-5); font-weight:600; white-space:nowrap}
+  .lvt-sum{color:var(--dim); font-size:var(--t-3)}
+  .lvt-ver{color:var(--faint); font-size:var(--t-3); white-space:nowrap}
+  .lvt-head .spacer{flex:1}
+  .lvt-head .search input{width:300px; height:30px}
+  /* 嵌入到「高级 › 开发者维护」的 iframe 时（`?embed=1`）：外层已有标题与版本号，这里不重复 */
+  body.embed .lvt-head h1, body.embed .lvt-ver{display:none}
+
+  .vrow{display:flex; align-items:center; gap:9px}
+  .vava{width:26px; height:26px; border-radius:var(--r-sm); background:var(--accent-soft);
+        color:var(--accent); display:flex; align-items:center; justify-content:center;
+        font-weight:700; font-size:var(--t-3); flex:none}
+  .vmain{min-width:0}
+  .vmain b{display:block; font-family:var(--font-mono); font-size:var(--t-3);
+           color:var(--fg); overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+  .vmain small{display:block; font-size:var(--t-3); color:var(--dim2); overflow:hidden;
+               text-overflow:ellipsis; white-space:nowrap}
+  .tag{font-size:var(--t-3); border:1px solid var(--line); color:var(--dim2);
+       border-radius:4px; padding:0 5px; white-space:nowrap}
+  /* 层标签按语义上色（2026-11-10，照用户给的原型稿）：用户可改 / 隐藏 / 写死 */
+  .tag.t-user{color:var(--accent);
+    border-color:color-mix(in srgb,var(--accent) 40%,transparent);
+    background:color-mix(in srgb,var(--accent) 10%,transparent)}
+  .tag.t-hidden{color:var(--warn);
+    border-color:color-mix(in srgb,var(--warn) 40%,transparent);
+    background:color-mix(in srgb,var(--warn) 10%,transparent)}
+  .tag.t-code{color:var(--bad);
+    border-color:color-mix(in srgb,var(--bad) 40%,transparent);
+    background:color-mix(in srgb,var(--bad) 10%,transparent)}
+  .tag.t-readonly{color:var(--dim);
+    border-color:var(--line);
+    background:var(--input)}
+  .hl{background:color-mix(in srgb,var(--accent) 28%,transparent); color:var(--fg); border-radius:2px}
+  /* 首屏骨架：灰条放进与成品相同的表格/行结构里，行高由 line-height 撑出，
+     数据回来就地替换，不再出现“读取中 → 整张表”的跳变。 */
+  .skb{display:inline-block; height:.85em; border-radius:3px;
+       background:var(--line-strong); vertical-align:middle}
+  .skel{pointer-events:none}
+  .skel-ava{background:var(--input)}
+  .no-match{padding:22px 16px; color:var(--dim2); font-size:var(--t-3)}
+  .foot{color:var(--dim2); font-size:var(--t-3); margin-top:8px; padding:0 var(--sp-4) 10px;
+        line-height:1.6; flex:none}
+  /* 表格区内部滚动；表头吸顶（底色用不透明的 panel，再叠一层 tint 还原原表头色）。
+     2026-12-08 用户定：压缩表格内留白 —— 行距、列宽按百分比铺满，不再留空带。 */
+  .page-main{padding-bottom:12px}
+  .page-main > .card{margin-bottom:0}
+  /* 表格区像日志那几张表一样：卡片内缩一圈、带描边和圆角的滚动盒（2026-12-08 用户定），
+     底色与卡片一致（--panel），表头吸顶仍在盒子内部生效。 */
+  #groupsBox{flex:1; min-height:0; overflow:auto; scrollbar-gutter:stable;
+    margin:0 var(--sp-4) var(--sp-3);
+    border:1px solid var(--line); border-radius:8px; background:var(--panel)}
+  #groupsBox .table{table-layout:fixed}
+  #groupsBox thead th{position:sticky; top:0; z-index:1;
+    background-color:var(--panel);
+    background-image:linear-gradient(var(--tint), var(--tint));
+    box-shadow:inset 0 -1px 0 var(--line)}
+</style>
+{{include partials/font-scale.html}}
+<script src="/js/ui-kit.js"></script>
+<script src="/js/skeleton-hold.js"></script>
+</head>
+<body>
+{{include partials/light-class.html}}
+
+<main class="page-main">
+  <div id="problemsBox"></div>
+  <div class="card">
+    <div class="lvt-head">
+      <h1>变量总表</h1>
+      <span class="lvt-sum" id="lvtSum"></span>
+      <span class="lvt-ver">__VERSIONS__　·　生成于 __BUILT__</span>
+      <span class="spacer"></span>
+      <div class="search"><input class="input" id="q" placeholder="搜索变量名、中文名、位置、说明…" spellcheck="false"></div>
+      <button class="refresh-ico" id="reload" title="每24h自动刷新">↻</button>
+    </div>
+    <div id="groupsBox"><div class="no-match">读取中…</div></div>
+    <div class="foot">黄色数值表示当前值与默认值不一致</div>
+  </div>
+</main>
+
+<script>
+// ═══════════════════════════════════════════════════════════════════════
+//  变量总表（2026-11-10 用户要的；同日从「限额管理」页改成本页唯一内容）
+//
+//  ⚠ 清单**不在这里**：服务端 `shared/vars.mjs` 生成（数据源 `/api/vars`），
+//    这一页只负责画、筛、高亮。在这儿再写一份清单必然漂移。
+//  ⚠ 页面只读：没有保存按钮、没有写接口。
+// ═══════════════════════════════════════════════════════════════════════
+
+const { $, esc } = UIK;
+
+let DATA = null;
+
+/** 命中高亮：命中的字包一层 .hl（照抄插件面板那套，2026-11-08）。 */
+function hlText(s, q){
+  const raw = String(s == null ? '' : s);
+  if(!q) return esc(raw);
+  const low = raw.toLowerCase(), ql = q.toLowerCase();
+  let out = '', i = 0;
+  while(i <= raw.length){
+    const k = low.indexOf(ql, i);
+    if(k < 0){ out += esc(raw.slice(i)); break; }
+    out += esc(raw.slice(i, k)) + '<span class="hl">' + esc(raw.slice(k, k + q.length)) + '</span>';
+    i = k + q.length;
+  }
+  return out;
+}
+
+/** 一行的可搜范围：英文名、中文名、层、位置、备注、单位、现值、默认值。 */
+const haystack = it => [it.id, it.name, it.where, it.note, it.unit, it.now, it.def,
+    TIER_NAME[it.tier] || it.tier]
+  .map(x => (x == null ? '' : String(x))).join(' ').toLowerCase();
+
+const TIER_NAME = { user: '用户可配置', readonly: '只读', hidden: '隐藏参数', code: '代码固定' };
+
+const TABLE_HEAD = '<thead><tr><th style="width:24%">名称</th><th style="width:9%">配置属性</th>'
+  + '<th style="width:11%">当前值</th><th style="width:9%">默认值</th>'
+  + '<th style="width:22%">配置位置</th>'
+  + '<th style="width:25%">说明</th></tr></thead>';
+
+const skb = w => '<span class="skb" style="width:' + w + '"></span>';
+
+function skelRow(){
+  return '<tr>'
+    + '<td><div class="vrow"><span class="vava skel-ava"></span>'
+    +   '<span class="vmain"><b>' + skb('104px') + '</b><small>' + skb('72px') + '</small></span></div></td>'
+    + '<td>' + skb('52px') + '</td>'
+    + '<td class="mono">' + skb('44px') + '</td>'
+    + '<td class="mono">' + skb('34px') + '</td>'
+    + '<td>' + skb('84%') + '</td>'
+    + '<td>' + skb('92%') + '</td>'
+    + '</tr>';
+}
+
+function renderSkeleton(){
+  $('groupsBox').innerHTML = '<table class="table">' + TABLE_HEAD + '<tbody>'
+    + Array.from({ length: 18 }, skelRow).join('') + '</tbody></table>';
+  skHold();
+}
+
+function rowHtml(it, q){
+  const now = (it.now === null || it.now === undefined) ? '—' : String(it.now);
+  return '<tr>'
+    + '<td><div class="vrow"><span class="vava">'
+      + esc((String(it.id).charAt(0) || '?').toUpperCase()) + '</span>'
+      + '<span class="vmain"><b>' + hlText(it.id, q) + '</b>'
+      + '<small>' + hlText(it.name, q) + '</small></span></div></td>'
+    + '<td><span class="tag t-' + esc(it.tier) + '">'
+      + hlText(TIER_NAME[it.tier] || it.tier, q) + '</span></td>'
+    + '<td class="mono" style="' + (it.changed ? 'color:var(--warn);font-weight:600' : '') + '">'
+      + hlText(now, q) + (it.unit ? ' ' + hlText(it.unit, q) : '')
+      + (it.changed ? ' <b>·已改</b>' : '') + '</td>'
+    + '<td class="mono" style="color:var(--dim2)">'
+      + hlText(it.def === null || it.def === undefined ? '—' : it.def, q) + '</td>'
+    + '<td style="color:var(--dim)">' + hlText(it.where || '—', q) + '</td>'
+    + '<td style="color:var(--dim2)">' + hlText(it.note || '', q) + '</td>'
+    + '</tr>';
+}
+
+function render(){
+  if(!DATA) return;
+  const q = String($('q').value || '').trim();
+  const items = DATA.items || [];
+  const shown = q ? items.filter(it => haystack(it).includes(q.toLowerCase())) : items;
+
+  // 按首字母排序（2026-11-10 用户要的）：英文名升序，大小写不敏感。
+  const sorted = shown.slice().sort((a, b) =>
+    String(a.id).toLowerCase().localeCompare(String(b.id).toLowerCase()));
+
+  const c = DATA.counts || {};
+  const summary = q
+    ? '匹配 ' + shown.length + ' / ' + items.length + ' 项'
+    : '变量总数：' + items.length + '　·　用户可配置 ' + (c.user || 0)
+      + '　·　只读 ' + (c.readonly || 0)
+      + '　·　隐藏参数 ' + (c.hidden || 0) + '　·　代码固定 ' + (c.code || 0)
+
+  $('lvtSum').textContent = summary;
+  $('groupsBox').innerHTML = sorted.length
+    ? '<table class="table">' + TABLE_HEAD + '<tbody>'
+      + sorted.map(it => rowHtml(it, q)).join('') + '</tbody></table>'
+    : '<div class="no-match">未找到匹配「' + esc(q) + '」的变量</div>';
+
+  const probs = DATA.advancedProblems || [];
+  $('problemsBox').innerHTML = probs.length
+    ? '<div class="notice bad"><b>advanced.json 有 ' + probs.length + ' 个问题</b><br>'
+      + probs.map(p => esc(p)).join('<br>') + '</div>'
+    : '';
+}
+
+async function load(){
+  try{
+    DATA = await (await fetch('/api/vars')).json();
+  }catch(e){
+    $('groupsBox').innerHTML = '<div class="card"><div class="no-match">本地服务连接失败。请重启 Foxus 后再试。</div></div>';
+    skDone();
+    return false;
+  }
+  if(!DATA || DATA.error){
+    $('groupsBox').innerHTML = '<div class="card"><div class="no-match">'
+      + esc((DATA && DATA.error) || '没读到变量表') + '</div></div>';
+    skDone();
+    return false;
+  }
+  render();
+  skDone();
+  return true;
+}
+
+// 搜索：输入即筛（命中高亮）。中文输入法组字期间不重画 —— 否则打一个字就断。
+{
+  const qel = $('q');
+  let composing = false;
+  const apply = () => {
+    const pos = qel.selectionStart;
+    render();
+    qel.focus();
+    try { qel.setSelectionRange(pos, pos); } catch { /* 不是文本域就算了 */ }
+  };
+  qel.addEventListener('compositionstart', () => { composing = true; });
+  qel.addEventListener('compositionend', () => { composing = false; apply(); });
+  qel.addEventListener('input', () => { if(!composing) apply(); });
+}
+$('reload').addEventListener('click', async () => {
+  const ok = await load();
+  if(ok) refreshToast('变量总表已刷新 · ' + refreshTime());
+  else refreshToast('刷新异常，请稍后再试', true);
+});
+
+// 嵌入到「高级 › 开发者维护」的 iframe（?embed=1）时收起自己的标题 —— 导航由外层负责。
+if(new URLSearchParams(location.search).get('embed') === '1'){
+  document.body.classList.add('embed');
+}
+
+renderSkeleton();
+load();
+// 页面上的 tooltip 写的是「每24h自动刷新」：这里真的挂一个 24 小时定时器。
+setInterval(load, 24 * 60 * 60 * 1000);
+</script>
+</body>
+</html>

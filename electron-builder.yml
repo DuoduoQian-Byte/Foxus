@@ -1,0 +1,110 @@
+# ============================================================================
+#  安装包配置（electron-builder）
+#
+#  布局：打包后 resources/ 下与仓库根同构 —— app/、shared/、observers/、node_modules/。
+#  原因：app/main.mjs 静态引用 ../shared/ 与 ../observers/，服务由外壳用
+#  ELECTRON_RUN_AS_NODE 拉起，两者都必须按原相对路径解析。
+#  因此关闭 asar（asar: true 时这些路径在包内不成立，原生模块也无法加载）。
+#
+#  运行数据一律不打包：安装目录只读且不得携带本机数据。
+#  数据根由 shared/paths.mjs 解析，安装态为 %LOCALAPPDATA%\Foxus。
+# ============================================================================
+
+appId: com.foxus.desktop
+productName: Foxus
+copyright: Copyright © 2026 Foxus
+
+directories:
+  app: app
+  output: dist
+  buildResources: build
+
+# Electron 版本：builder 在仓库根找不到 electron 模块（它装在外壳的 app/node_modules）。
+# 与 app/package.json 的 devDependencies 保持一致，升级 Electron 时两处同改。
+electronVersion: 33.4.11
+
+# 外壳代码：devDependencies（electron）由 builder 自动排除。
+files:
+  - "**/*"
+  - "!*.bat"
+  - "!README.md"
+
+# 服务代码与共用模块：安装态位于 resources/shared、resources/observers。
+extraResources:
+  - from: shared
+    to: shared
+    filter:
+      - "**/*"
+      - "!settings.json"
+      - "!browser-settings.json"
+      - "!browser-settings.seed-backup.json"
+      - "!pass-state.json"
+      - "!advanced.json"
+      - "!sealed.json"
+      - "!seal-audit.jsonl"
+      - "!observe-log.jsonl"
+      - "!usage.json"
+      - "!archive.json"
+      - "!archive.bak-*"
+      - "!root-id"
+      - "!ui-state.json"
+      - "!update-state.json"
+      - "!*.bak"
+      - "!*.bak-*"
+      - "!*.bat"
+      - "!ai-calls/**"
+      - "!errors/**"
+      - "!appeals/**"
+  - from: observers
+    to: observers
+    filter:
+      - "**/*"
+      - "!day/data/**"
+      - "!day/labels/**"
+      - "!day/day-snapshots/**"
+      - "!day/evidence-blocks/**"
+      - "!day/merges/**"
+      - "!day/window-names/**"
+      - "!day/view-cache/**"
+      - "!day/dev-blocks/**"
+      - "!day/*.bak-*"
+      - "!desktop/decisions/**"
+      - "!desktop/samples/**"
+      - "!desktop/mask-render/**"
+      - "!desktop/perf.jsonl"
+      - "!desktop/host-memory.jsonl"
+      - "!desktop/grab-diag.jsonl"
+      - "!desktop/window-cache.json"
+      - "!desktop/window-cache.json.bak*"
+      - "!desktop/sampling-progress.json"
+      - "!desktop/no-content.json"
+  # 服务进程从 resources/shared 向上解析 node_modules，koffi 必须在这里。
+  # koffi 为 N-API 预编译模块，不随 Electron 重编；运行时依赖只有 koffi 与
+  # 它的平台包 @koromix/koffi-win32-x64，其余是打包工具自身的依赖，不得带入。
+  - from: node_modules
+    to: node_modules
+    filter:
+      - "koffi/**/*"
+      - "@koromix/**/*"
+
+asar: false
+npmRebuild: false
+
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+  icon: app/icon.png
+  executableName: Foxus
+
+nsis:
+  include: build/installer.nsh
+  oneClick: false
+  perMachine: false
+  allowElevation: true
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Foxus
+  uninstallDisplayName: Foxus
+  artifactName: Foxus-Setup-${version}.${ext}

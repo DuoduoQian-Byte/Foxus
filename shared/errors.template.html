@@ -1,0 +1,574 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Foxus · 异常记录</title>
+<link rel="stylesheet" href="/styles/tokens.css">
+<link rel="stylesheet" href="/styles/components.css">
+<link rel="stylesheet" href="/styles/calendar.css">
+<script src="/js/refresh-toast.js"></script>
+<style>
+  /* 版式取自用户 2026-12-07 给的设计稿；颜色全部走 tokens.css。
+     文案逐字使用设计稿，别在这里新写句子。 */
+  *, *::before, *::after { -webkit-user-select: text; user-select: text; }
+  *{box-sizing:border-box}
+  /* 筛选与翻日会改变行数，页级滚动条随之出现 / 消失；留槽，避免整页横向重排。 */
+  html{scrollbar-gutter:stable; height:100%}
+  /* 2026-12-08 用户定：整页不滚 —— 标题/日期、指标、筛选条常驻，只有明细表内部滚动、表头吸顶。 */
+  body{margin:0; height:100%; overflow:hidden; display:flex; flex-direction:column;
+       background:var(--bg); color:var(--fg);
+       font:var(--t-3)/1.5 var(--font-sans)}
+  .page-head{flex:none}
+  .page-main{flex:1; min-height:0; display:flex; flex-direction:column; padding-bottom:12px}
+  .tabular{font-variant-numeric:tabular-nums}
+  /* 首屏骨架：灰条放在与成品相同的表格行里，行高由 line-height 撑出，
+     数据回来就地替换，避免“空表 → 有行”的整块跳变。 */
+  .skb{display:inline-block; height:.85em; border-radius:3px;
+       background:var(--line-strong); vertical-align:middle}
+  .skel{pointer-events:none}
+
+  /* 外层主面板 */
+  .main-panel{background:var(--panel); border:1px solid var(--line); border-radius:var(--r-md);
+              padding:14px 18px 12px; display:flex; flex-direction:column; gap:12px;
+              flex:1; min-height:0}
+
+  /* 区段头部：标题 + 日期条 */
+  .section-top{display:flex; align-items:center; justify-content:space-between; gap:16px;
+               flex-wrap:wrap; flex:none}
+  .section-heading-group{display:flex; flex-direction:column; gap:2px}
+  .section-title{margin:0; font-size:var(--t-4); font-weight:600; color:var(--fg)}
+  .section-caption{margin:0; font-size:var(--t-3); color:var(--dim)}
+
+  .date-bar{position:relative; display:flex; align-items:center; gap:6px}
+  /* 日期控件外观在 components.css（.datefield / .datefield-step），
+     日历外观在 calendar.css；这里只固定弹层位置（避开右侧刷新按钮）。 */
+  .calpop{right:38px}
+
+  /* 四项关键指标 */
+  .kpi-grid{display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:10px; flex:none}
+  .kpi-box{padding:8px 12px; border:1px solid var(--line); border-radius:var(--r-sm);
+           background:var(--tint); display:flex; flex-direction:row; align-items:baseline;
+           justify-content:space-between; gap:8px}
+  .kpi-label{font-size:var(--t-3); color:var(--dim)}
+  .kpi-value{font-size:var(--t-4); font-weight:600; line-height:1.2; color:var(--fg)}
+  .kpi-value.danger{color:var(--bad-text)}
+
+  /* 筛选条 */
+  .filter-strip{display:flex; align-items:center; justify-content:space-between; gap:10px;
+                flex-wrap:wrap; padding:8px 12px; border-radius:var(--r-sm);
+                background:var(--tint); border:1px solid var(--line); flex:none}
+  .filter-left{display:flex; align-items:center; gap:12px; flex-wrap:wrap}
+  .filter-field{display:inline-flex; align-items:center; gap:6px;
+                font-size:var(--t-3); color:var(--text2)}
+  .select-control{height:28px; padding:0 8px; border:1px solid var(--line-strong);
+                  border-radius:var(--r-sm); background:var(--panel); color:var(--fg);
+                  font:var(--t-3)/1 var(--font-sans); cursor:pointer; min-width:0; outline:none}
+  .select-control:hover, .select-control:focus{border-color:var(--dim)}
+  .filter-right{display:inline-flex; align-items:center; gap:10px;
+                font-size:var(--t-3); color:var(--text2)}
+  .reset-btn{border:0; background:transparent; color:var(--accent);
+             font-size:var(--t-3); font-weight:600; cursor:pointer; padding:2px 4px}
+  .reset-btn:hover{text-decoration:underline}
+
+  /* 明细表 */
+  .list-block{display:flex; flex-direction:column; gap:6px; flex:1; min-height:0}
+  .list-block-header{display:flex; align-items:center; justify-content:space-between; padding:0 2px; flex:none}
+  .list-block-title{font-size:var(--t-3); font-weight:600; color:var(--text2)}
+  .list-block-hint{font-size:var(--t-3); color:var(--dim)}
+  /* 明细表内部滚动；表头吸顶（不透明底 + 一层 tint 还原原表头色）。 */
+  .table-box{width:100%; border:1px solid var(--line); border-radius:var(--r-sm);
+             overflow:auto; flex:1; min-height:80px; scrollbar-gutter:stable}
+  .table-box .table{table-layout:fixed}
+  .table-box .table thead th{position:sticky; top:0; z-index:1;
+    background-color:var(--panel);
+    background-image:linear-gradient(var(--tint), var(--tint));
+    box-shadow:inset 0 -1px 0 var(--line)}
+  .table-box tbody tr{cursor:pointer}
+  .table-box tbody tr.sel{background:var(--accent-soft)}
+  .num{font-variant-numeric:tabular-nums; text-align:right; white-space:nowrap}
+  /* 2026-12-08 用户定：列名一律在单元格里左对齐（数值仍右对齐）。 */
+  th.num{text-align:left}
+  .err-text{white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+            font-family:var(--font-mono); font-size:var(--t-3); color:var(--fg)}
+  .empty-cell{text-align:center; padding:24px 12px; color:var(--dim); font-size:var(--t-3)}
+
+  /* 阶段徽章：形状与圆点来自 .badge，这里只按阶段改配色 */
+  .s-net{color:var(--bad); background:var(--bad-soft)}
+  .s-timeout{color:var(--warn); background:var(--warn-soft)}
+  .s-http{color:var(--bad); background:var(--bad-soft)}
+  .s-empty{color:var(--dim); background:var(--input)}
+  .s-parse{color:var(--accent); background:var(--accent-soft)}
+  .s-partial{color:var(--warn); background:var(--warn-soft)}
+
+  /* 底部说明 */
+  .panel-footer-note{padding-top:10px; border-top:1px solid var(--line);
+    font-size:var(--t-3); color:var(--text2); line-height:1.55}
+  .panel-footer-note code{font-family:var(--font-mono); font-size:var(--t-3);
+    padding:1px 4px; border-radius:4px; background:var(--input);
+    border:1px solid var(--line); color:var(--fg)}
+
+  /* 侧边诊断抽屉 */
+  .drawer-mask{position:fixed; inset:0; background:var(--scrim-soft); opacity:0;
+    pointer-events:none; transition:opacity .16s; z-index:40}
+  .drawer-mask.open{opacity:1; pointer-events:auto}
+  .drawer-panel{position:fixed; top:0; right:0; width:480px; max-width:92vw; height:100vh;
+    background:var(--panel); border-left:1px solid var(--line); transform:translateX(100%);
+    transition:transform .2s ease; z-index:50; display:flex; flex-direction:column}
+  .drawer-panel.open{transform:translateX(0)}
+  .drawer-head{padding:12px 16px; border-bottom:1px solid var(--line);
+    display:flex; align-items:center; justify-content:space-between; gap:10px}
+  .drawer-heading{font-size:var(--t-3); font-weight:700; color:var(--fg)}
+  .drawer-close-btn{width:28px; height:28px; border-radius:var(--r-sm); border:1px solid var(--line);
+    background:var(--input); color:var(--text2); font-size:var(--ico-md); line-height:1; cursor:pointer;
+    display:inline-flex; align-items:center; justify-content:center}
+  .drawer-close-btn:hover{color:var(--fg); border-color:var(--dim)}
+  .drawer-content{flex:1; overflow-y:auto; scrollbar-gutter:stable; padding:14px 16px;
+    display:flex; flex-direction:column; gap:12px}
+  .code-card{border:1px solid var(--line); border-radius:var(--r-sm); background:var(--input);
+    padding:10px 12px; display:flex; flex-direction:column; gap:6px}
+  .code-card-title{font-size:var(--t-3); font-weight:600; color:var(--text2)}
+  .code-pre{font-family:var(--font-mono); font-size:var(--t-3); line-height:1.5;
+    color:var(--fg); white-space:pre-wrap; word-break:break-all}
+
+  /* 嵌入开发者维护时：标题由外层给，这里不重复 */
+  body.embed .page-head{display:none}
+</style>
+{{include partials/font-scale.html}}
+</head>
+<body>
+{{include partials/light-class.html}}
+
+<header class="page-head">
+  <h1>异常记录</h1>
+  <span class="built">__VERSIONS__　·　生成于 __BUILT__</span>
+</header>
+
+<main class="page-main">
+  <section class="main-panel" aria-label="异常记录主面板">
+    <div class="section-top">
+      <div class="section-heading-group">
+        <h2 class="section-title">调用异常诊断</h2>
+        <p class="section-caption">筛选未获取有效结论的模型调用异常；点击记录行可查看对应的提示词与原始输出。</p>
+      </div>
+      <div class="date-bar">
+        <button type="button" class="datefield-step" id="prevDateBtn" title="前一日" aria-label="前一日">‹</button>
+        <button type="button" class="datefield" id="currentDateLabel" title="点开日历换一天"></button>
+        <button type="button" class="datefield-step" id="nextDateBtn" title="后一日" aria-label="后一日">›</button>
+        <button type="button" class="refresh-ico" id="refreshBtn" title="每10秒自动刷新" aria-label="每10秒自动刷新">↻</button>
+        <span class="calpop" id="dayPop" hidden></span>
+      </div>
+    </div>
+
+    <div class="kpi-grid">
+      <div class="kpi-box">
+        <span class="kpi-label" id="kpiTotalLabel">今日失败总次数</span>
+        <span class="kpi-value danger tabular" id="statTotal">0</span>
+      </div>
+      <div class="kpi-box">
+        <span class="kpi-label">受影响档位</span>
+        <span class="kpi-value tabular" id="statSlots">0</span>
+      </div>
+      <div class="kpi-box">
+        <span class="kpi-label">受影响来源</span>
+        <span class="kpi-value tabular" id="statSources">0</span>
+      </div>
+      <div class="kpi-box">
+        <span class="kpi-label" id="kpiFirstLabel">今日首起异常时间</span>
+        <span class="kpi-value tabular" id="statFirst">—</span>
+      </div>
+    </div>
+
+    <div class="filter-strip">
+      <div class="filter-left">
+        <label class="filter-field"><span>来源</span>
+          <select class="select-control" id="sourceFilter"><option value="">全部来源</option></select>
+        </label>
+        <label class="filter-field"><span>阶段</span>
+          <select class="select-control" id="stageFilter"><option value="">全部阶段</option></select>
+        </label>
+        <label class="filter-field"><span>档位</span>
+          <select class="select-control" id="slotFilter"><option value="">全部档位</option></select>
+        </label>
+      </div>
+      <div class="filter-right tabular">
+        <span id="filterCountNote">显示 0 组 / 共 0 条</span>
+        <button type="button" class="reset-btn" id="resetFilterBtn">重置筛选</button>
+      </div>
+    </div>
+
+    <div class="list-block">
+      <div class="list-block-header">
+        <span class="list-block-title">异常分组明细</span>
+        <span class="list-block-hint">单击行打开右侧诊断抽屉</span>
+      </div>
+      <div class="table-box">
+        <table class="table">
+          <colgroup>
+            <col style="width:124px"><col style="width:94px"><col style="width:102px">
+            <col style="width:72px"><col style="width:98px"><col style="width:auto">
+          </colgroup>
+          <thead>
+            <tr>
+              <th>档位</th><th>阶段</th><th>来源</th>
+              <th class="num">次数</th><th>最近时间</th><th>错误摘要与原因</th>
+            </tr>
+          </thead>
+          <tbody id="errorTableBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+</main>
+
+<div class="drawer-mask" id="drawerMask"></div>
+<aside class="drawer-panel" id="drawerPanel" aria-hidden="true">
+  <div class="drawer-head">
+    <div class="drawer-heading" id="drawerHeading">异常诊断详情</div>
+    <button type="button" class="drawer-close-btn" id="drawerCloseBtn" aria-label="关闭">×</button>
+  </div>
+  <div class="drawer-content" id="drawerContent"></div>
+</aside>
+
+<script src="/js/ui-kit.js"></script>
+<script src="/js/skeleton-hold.js"></script>
+<script>
+const { $, esc } = UIK;
+
+// 档位的中文名：异常记录 / 用量账 / 判定详情用同一套说法。
+const KIND_ZH = {
+  block: '判块', window: '窗口判定（旧）', coarse: '类别判定', title: '标题判定（已取消）',
+  deepen: '内容判定', sample: '内容抽样', vision: '抽样·读图',
+  appeal: '申诉', 'apx-img': '申诉·截图', page: '网页判定', site: '站点性质',
+  'site-kind': '站点性质', 'block-name': '块命名', 'window-name': '窗口命名',
+  'activity-name': '活动命名', 'v2-rerun': '重跑',
+};
+const kindZh = k => KIND_ZH[k] || k || '—';
+
+// 阶段徽章：值本身就是设计稿里的英文代号，保留原样。
+const STAGE_CLS = {
+  net: 's-net', timeout: 's-timeout', http: 's-http', empty: 's-empty',
+  parse: 's-parse', partial: 's-partial', 'partial-kind': 's-partial', muted: 's-empty',
+  live: 's-empty',
+};
+const stageCls = s => STAGE_CLS[s] || 's-empty';
+
+function ymd(d){
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0')
+       + '-' + String(d.getDate()).padStart(2, '0');
+}
+function hms(ts){
+  const d = new Date(ts);
+  const p = n => String(n).padStart(2, '0');
+  return p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
+}
+function timeShort(ts){
+  const d = new Date(ts);
+  const p = n => String(n).padStart(2, '0');
+  return p(d.getHours()) + ':' + p(d.getMinutes());
+}
+
+const state = { day: ymd(new Date()), items: [], keepDays: 30, days: [], allDays: [], groups: [], shown: [] };
+let SELECTED = '';
+
+const skb = w => '<span class="skb" style="width:' + w + '"></span>';
+
+function renderSkeleton(){
+  $('currentDateLabel').innerHTML = skb('56px');
+  // 异常记录的常态是“当天 0 条”，所以骨架就摆成成品的空状态行；
+  // 有记录的日子数据回来时在这张表里长出真实行（内容增长，不是骨架塌陷）。
+  $('errorTableBody').innerHTML = '<tr><td colspan="6" class="empty-cell">'
+    + skb('210px') + '</td></tr>';
+  skHold();
+}
+
+async function load(){
+  let d;
+  try{
+    d = await (await fetch('/api/errors?day=' + encodeURIComponent(state.day))).json();
+  }catch(e){
+    document.querySelector('main').innerHTML =
+      '<div class="main-panel"><div class="empty-cell">本地服务连接失败。请重启 Foxus 后再试。</div></div>';
+    skDone();
+    return false;
+  }
+  if(d.error){
+    $('errorTableBody').innerHTML = '<tr><td colspan="6" class="empty-cell">'
+      + esc(d.error) + '</td></tr>';
+    skDone();
+    return false;
+  }
+  state.items = d.items || [];
+  state.keepDays = d.keepDays || 30;
+  state.days = d.days || [];
+  fillDays();
+  buildFilters();
+  renderAll();
+  refreshDrawer();
+  skDone();
+  return true;
+}
+
+function fillDays(){
+  // 日历与左右键走**有记录的日子**；今天永远在内（2026-12-10 用户定：当天始终可选）。
+  state.allDays = [...new Set([...state.days, ymd(new Date())])].sort();
+  const cur = state.day;
+  $('currentDateLabel').textContent = String(cur || '').replace(/-/g, '/');
+  const days = state.allDays;
+  $('prevDateBtn').disabled = !days.some(d => d < cur);
+  $('nextDateBtn').disabled = !days.some(d => d > cur);
+}
+
+/** 跳到上一 / 下一个**有记录**的日子；没有就停在原地。 */
+function stepDay(dir){
+  const days = state.allDays || [];
+  const cur = state.day;
+  let target = '';
+  if(dir < 0){
+    for(let i = days.length - 1; i >= 0; i--){ if(days[i] < cur){ target = days[i]; break; } }
+  }else{
+    for(const d of days){ if(d > cur){ target = d; break; } }
+  }
+  if(target){ state.day = target; load(); }
+}
+
+/** 三个下拉的选项都由当天实际出现过的值生成；首项文案固定为「全部…」。 */
+function buildFilters(){
+  fillSelect('sourceFilter', '全部来源',
+    [...new Set(state.items.map(r => r.source || '').filter(Boolean))],
+    v => v);
+  fillSelect('stageFilter', '全部阶段',
+    [...new Set(state.items.map(r => r.stage || '').filter(Boolean))],
+    v => v);
+  const kinds = new Map();
+  for(const r of state.items){
+    const k = r.kind || '';
+    if(k) kinds.set(k, (kinds.get(k) || 0) + 1);
+  }
+  const slot = $('slotFilter');
+  const keep = slot.value;
+  slot.innerHTML = '<option value="">全部档位</option>'
+    + [...kinds.entries()].sort((a, b) => b[1] - a[1])
+        .map(([k, n]) => '<option value="' + esc(k) + '">' + esc(kindZh(k)) + '（' + n + '）</option>')
+        .join('');
+  if(keep && kinds.has(keep)) slot.value = keep;
+}
+
+function fillSelect(id, allText, values, labelOf){
+  const sel = $(id);
+  const keep = sel.value;
+  values.sort((a, b) => String(a).localeCompare(String(b)));
+  sel.innerHTML = '<option value="">' + esc(allText) + '</option>'
+    + values.map(v => '<option value="' + esc(v) + '">' + esc(labelOf(v)) + '</option>').join('');
+  if(keep && values.includes(keep)) sel.value = keep;
+}
+
+function renderAll(){
+  const items = state.items;
+  const isToday = state.day === ymd(new Date());
+  $('kpiTotalLabel').textContent = isToday ? '今日失败总次数' : '当日失败总次数';
+  $('kpiFirstLabel').textContent = isToday ? '今日首起异常时间' : '当日首起异常时间';
+
+  $('statTotal').textContent = String(items.length);
+  $('statSlots').textContent = String(new Set(items.map(r => r.kind || '')).size);
+  $('statSources').textContent = String(new Set(items.map(r => r.source || '')).size);
+  $('statFirst').textContent = items.length
+    ? timeShort(Math.min(...items.map(r => Number(r.ts) || 0))) : '—';
+
+  // 归并：同一档、同类型、同一句错误 → 一行
+  const m = new Map();
+  for(const r of items){
+    const key = (r.kind || '') + '\u0000' + (r.stage || '') + '\u0000' + String(r.err || '').slice(0, 60);
+    const g = m.get(key) || { key, kind: r.kind, stage: r.stage, err: r.err, n: 0,
+      first: r.ts, last: r.ts, recs: [] };
+    g.n++;
+    g.first = Math.min(g.first, r.ts);
+    g.last = Math.max(g.last, r.ts);
+    g.recs.push(r);
+    m.set(key, g);
+  }
+  state.groups = [...m.values()].sort((a, b) => b.n - a.n || b.last - a.last);
+  applyFilter();
+}
+
+function applyFilter(){
+  const src = $('sourceFilter').value, stage = $('stageFilter').value, kind = $('slotFilter').value;
+  const rows = state.groups.filter(g =>
+    (!src || g.recs.some(r => r.source === src))
+    && (!stage || g.stage === stage)
+    && (!kind || g.kind === kind));
+  const total = rows.reduce((a, g) => a + g.n, 0);
+  $('filterCountNote').textContent = '显示 ' + rows.length + ' 组 / 共 ' + total + ' 条';
+  renderTable(rows);
+}
+
+function renderTable(groups){
+  state.shown = groups;
+  const body = $('errorTableBody');
+  if(!groups.length){
+    body.innerHTML = '<tr><td colspan="6" class="empty-cell">当前筛选条件下无异常记录</td></tr>';
+    return;
+  }
+  body.innerHTML = groups.map((g, i) => {
+    const src = g.recs[0].source || '';
+    return '<tr data-i="' + i + '" title="点击查看提示词与原始输出"'
+      + (g.key === SELECTED ? ' class="sel"' : '') + '>'
+      + '<td style="font-weight:600">' + esc(kindZh(g.kind)) + '</td>'
+      + '<td><span class="badge ' + stageCls(g.stage) + '">' + esc(g.stage || '未知') + '</span></td>'
+      + '<td>' + esc(src || '—') + '</td>'
+      + '<td class="num" style="font-weight:600">' + g.n + '</td>'
+      + '<td class="tabular">' + timeShort(g.last) + '</td>'
+      + '<td><div class="err-text" title="' + esc(String(g.err || '')) + '">'
+      + esc(String(g.err || '（记录里没写错误原文）').slice(0, 160)) + '</div></td></tr>';
+  }).join('');
+}
+
+// ── 侧边诊断抽屉 ─────────────────────────────────────────────────────
+function groupOf(key){ return state.groups.find(g => g.key === key) || null; }
+
+function openDrawer(g){
+  if(!g) return;
+  SELECTED = g.key;
+  const recs = g.recs.slice().sort((a, b) => b.ts - a.ts);
+  const latest = recs[0] || {};
+  const withCid = recs.find(r => r.cid);
+  const meta = {
+    timestamp: state.day + ' ' + hms(latest.ts),
+    slot: kindZh(g.kind),
+    stage: g.stage || '',
+    source: latest.source || '',
+  };
+  if(latest.model) meta.model = latest.model;
+  if(latest.ms != null) meta.elapsedMs = latest.ms;
+  if(withCid && withCid.cid) meta.cid = withCid.cid;
+  const msgs = (latest.messages || []).map(m =>
+    '[' + (m.role || '?') + ']\n' + String(m.text || '（空）')).join('\n\n');
+  const raw = '错误原文：' + String(latest.err || '（没写）')
+    + '\n\n模型原话：' + String(latest.reply || '（无响应内容）')
+    + (latest.thinking ? '\n\n模型思考（只留开头）：' + latest.thinking : '');
+  $('drawerHeading').textContent = '异常诊断 · ' + kindZh(g.kind) + '（' + timeShort(g.last) + '）';
+  $('drawerContent').innerHTML =
+      '<div class="code-card"><div class="code-card-title">调用上下文元数据</div>'
+    +   '<div class="code-pre">' + esc(JSON.stringify(meta, null, 2)) + '</div></div>'
+    + '<div class="code-card"><div class="code-card-title">当时发送的提示词</div>'
+    +   '<div class="code-pre">' + esc(msgs || '（这一次没留提示词）') + '</div></div>'
+    + '<div class="code-card"><div class="code-card-title">模型 / 接口原始输出</div>'
+    +   '<div class="code-pre">' + esc(raw.slice(0, 12000)) + '</div></div>';
+  $('drawerPanel').classList.add('open');
+  $('drawerMask').classList.add('open');
+  $('drawerPanel').setAttribute('aria-hidden', 'false');
+  renderTable(state.groups.filter(g2 => visible(g2)));
+}
+
+function closeDrawer(){
+  SELECTED = '';
+  $('drawerPanel').classList.remove('open');
+  $('drawerMask').classList.remove('open');
+  $('drawerPanel').setAttribute('aria-hidden', 'true');
+  renderTable(state.groups.filter(g2 => visible(g2)));
+}
+
+function visible(g){
+  const src = $('sourceFilter').value, stage = $('stageFilter').value, kind = $('slotFilter').value;
+  return (!src || g.recs.some(r => r.source === src))
+    && (!stage || g.stage === stage)
+    && (!kind || g.kind === kind);
+}
+
+/** 数据刷新后：抽屉开着且那一组还在 → 用新数据重画；不在了就关掉。 */
+function refreshDrawer(){
+  if(!SELECTED) return;
+  const g = groupOf(SELECTED);
+  if(g) openDrawer(g); else closeDrawer();
+}
+
+$('errorTableBody').addEventListener('click', e => {
+  // ⚠ 用行下标取组，不要把它拼进 data-key：归并键里带 \u0000，
+  //   HTML 解析会把 NUL 换成替换字符，取回来就对不上（2026-12-07 踩到）。
+  const tr = e.target.closest('tr[data-i]');
+  if(!tr) return;
+  openDrawer((state.shown || [])[Number(tr.dataset.i)]);
+});
+$('drawerCloseBtn').addEventListener('click', closeDrawer);
+$('drawerMask').addEventListener('click', closeDrawer);
+
+['sourceFilter', 'stageFilter', 'slotFilter'].forEach(id => $(id).addEventListener('change', applyFilter));
+$('resetFilterBtn').addEventListener('click', () => {
+  $('sourceFilter').value = '';
+  $('stageFilter').value = '';
+  $('slotFilter').value = '';
+  applyFilter();
+});
+
+// ── 日期选择（实现统一在 `shared/js/ui-kit.js` 的 `UIK.calPopHtml`）────────
+const CAL = { month: '' };
+
+function openCal(){
+  const pop = $('dayPop');
+  if(!pop) return;
+  if(!pop.hidden){ pop.hidden = true; return; }
+  CAL.month = state.day.slice(0, 7);
+  pop.hidden = false;
+  renderCal();
+}
+
+function renderCal(){
+  const pop = $('dayPop');
+  if(!pop) return;
+  const [y, m] = CAL.month.split('-').map(Number);
+  pop.innerHTML = UIK.calPopHtml({
+    y, m, selected: state.day, allow: new Set(state.allDays || []),
+    hint: '', dayAttr: 'day', actAttr: 'cal',
+  });
+  pop.onclick = e => {
+    const cell = e.target.closest('.calcell');
+    if(cell && !cell.classList.contains('disabled')){
+      state.day = cell.dataset.day;
+      pop.hidden = true;
+      load();
+      return;
+    }
+    const act = e.target.closest('[data-cal]');
+    if(!act || act.disabled) return;
+    const a = act.dataset.cal;
+    if(a === 'close'){ pop.hidden = true; return; }
+    if(a === 'today'){
+      const t = ymd(new Date());
+      if((state.allDays || []).includes(t)){ state.day = t; pop.hidden = true; load(); }
+      return;
+    }
+    let [y2, m2] = CAL.month.split('-').map(Number);
+    m2 += a === 'next' ? 1 : -1;
+    if(m2 === 0){ m2 = 12; y2--; } else if(m2 === 13){ m2 = 1; y2++; }
+    CAL.month = y2 + '-' + String(m2).padStart(2, '0');
+    renderCal();
+  };
+}
+
+$('currentDateLabel').addEventListener('click', openCal);
+$('prevDateBtn').addEventListener('click', () => stepDay(-1));
+$('nextDateBtn').addEventListener('click', () => stepDay(1));
+$('refreshBtn').addEventListener('click', async () => {
+  const ok = await load();
+  if(ok) refreshToast('异常记录已刷新 · ' + refreshTime());
+  else refreshToast('刷新异常，请稍后再试', true);
+});
+// 点日历面板之外的地方 → 关掉面板（2026-11-09 用户要求）。
+document.addEventListener('click', e => {
+  const pop = $('dayPop');
+  if(!pop || pop.hidden) return;
+  if(e.target.closest('.date-bar')) return;
+  pop.hidden = true;
+});
+
+// 2026-11-09 用户定：进页面就每 10 秒自动刷新一次。
+setInterval(() => { if(!document.hidden) load(); }, 10000);
+
+// 嵌进开发者维护的 iframe（?embed=1）：外层已有标题，不再重复
+if(new URLSearchParams(location.search).get('embed') === '1') document.body.classList.add('embed');
+
+renderSkeleton();
+load();
+</script>
+</body>
+</html>

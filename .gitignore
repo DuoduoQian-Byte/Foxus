@@ -1,0 +1,105 @@
+# Node 依赖（根目录这一份是给 observers/ 和 shared/ 共用的）
+node_modules/
+
+# 运行时数据：抽样流水（按天一个 jsonl，一次抓屏一行）—— 本机的事，不进仓库
+observers/desktop/samples/
+
+# 运行时数据：抽样进度（窗口键与累计活跃时间）—— 本机的事，不进仓库
+observers/desktop/sampling-progress.json
+
+# 运行时数据：遮罩渲染耗时（按天一个 jsonl，一次拦截一行）—— 同上
+# ⚠ 2026-11-10 补上：和 errors/ 那次同一个毛病 —— 这条以前只在 ledgers.mjs 里登记了，
+#   `.gitignore` 里没有，跑一天就冒出一个未跟踪目录。
+observers/desktop/mask-render/
+
+# 运行时数据：判定流水（按天一个 jsonl，每一次窗口判定一行）—— 含进程名与窗口标题，
+# 属于本机活动记录，不进仓库。
+# ⚠ 2026-11-10 补上：这条以前根本没有，35 个流水文件一直在仓库里被跟踪 ——
+#   开源之前必须清掉（历史里已有的另说，见 CLAUDE.md 的发布流程）。
+observers/desktop/decisions/
+
+# 运行时数据：异常流水（含提示词全文和屏幕上的字）—— 本机的事，不进仓库
+# ⚠ 2026-10-14 补上：这条规则以前只有 shared/README 里写着，`.gitignore` 里其实没有 ——
+#   而 `errors/` 之前一直是空的，所以没人发现。一旦真写进一条，按 `git add -A` 就会提交上去。
+shared/errors/
+
+# 运行时数据：申诉流水（同异常流水，含提示词全文、页面标题、用户写的理由）
+shared/appeals/
+
+# 运行时数据：AI 总账（每一次 AI 调用的完整提示词 + 模型原话 + 网页正文摘要）—— 同上
+shared/ai-calls/
+
+# 一次性备份：修申诉类别时留的窗口缓存副本
+observers/desktop/window-cache.json.bak*
+
+# 继承规则重算前的标签备份（`dev/recalc-labels.mjs` 自动生成，可重新生成）
+observers/day/ai-labels.bak-*
+
+# 运行时数据：V1 窗口名缓存（只当天复用，含窗口标题）—— 不进仓库
+observers/day/window-names/
+
+# 运行时数据：V2 块级合并结果（按天，可从标签重建）—— 不进仓库
+observers/day/merges/
+
+# 运行时数据：dev 链路的页面块快照（验证日专用，可从记录重建）—— 不进仓库
+observers/day/dev-blocks/
+
+# 运行时数据：块证据快照（2026-11-27，按天，可从判定流水重建；流水过期后它是唯一依据，
+# 但仓库不需要备份一份 —— 本机磁盘就是保留介质，体积按天增长）
+observers/day/evidence-blocks/
+
+# UI 重构的改前/改后截图（一次 14 张、约 1.1 MB，可随时用 dev/shot-page.mjs 重拍）—— 不进仓库
+dev/shots/
+
+# 临时截图（同上一类，另一个输出目录）—— 不进仓库
+dev/.shots/
+
+# 标签分天存储（2026-11-15）：单天备份不进仓库
+observers/day/labels/*.bak-*.json
+
+# 运行时数据与缓存（2026-11-28 移出版本库，本地文件保留）
+# archive/usage/sealed 是日汇总、用量与封存清单；perf/window-cache/no-content 是
+# 本机窗口缓存与耗时账。都不属于代码，发布前不应带出去。
+shared/archive.json
+shared/archive.bak-*.json
+shared/usage.json
+shared/sealed.json
+observers/desktop/perf.jsonl
+observers/desktop/window-cache.json
+observers/desktop/no-content.json
+
+# 按天标签（2026-11-28 移出版本库，本地文件保留）：含活动名与程序名，属本机数据
+observers/day/labels/
+
+# 显示层快照（2026-11-28）：页面渲染产物，可从记录/标签重建，不进仓库
+observers/day/view-cache/
+
+# 历史日永久显示快照（2026-12-03）：含真实活动名、程序名与标题，属本机数据，不进仓库
+observers/day/day-snapshots/
+
+# 运行时数据：抓屏宿主内存账（宿主就绪 / 每次抓屏 / 重建各一行）—— 本机的事，不进仓库
+observers/desktop/host-memory.jsonl
+observers/desktop/grab-diag.jsonl
+
+# 运行时数据：判定开关切换记录（2026-12-02 移出版本库）—— 本机行为记录，不进仓库
+shared/observe-log.jsonl
+
+# 运行时数据：封存 / 解封审计（2026-12-02 移出版本库）—— 本机操作记录，不进仓库
+shared/seal-audit.jsonl
+
+# 本机 Claude Code 配置（含本机路径与权限）—— 2026-12-02 移出版本库，不进仓库
+.claude/
+
+# 安装包产物（electron-builder）
+dist/
+
+# 扩展签名私钥（2026-12-14）：manifest.json 的 key 由它派生，扩展 ID 依赖它。
+# 泄露会让他人可以冒用 Foxus 扩展；丢失则无法再发布同 ID 的更新。
+# 备份位置不随仓库分发，发布/打包时需要本机这份。
+build/extension-key.pem
+
+# 本机安装目录记录（2026-12-14）：列出曾运行过的安装路径，属本机信息
+shared/install-roots.json
+
+# 本机更新检查状态（2026-12-14）：上次检查时间与已提示版本，属本机运行状态
+shared/update-state.json

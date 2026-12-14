@@ -1,0 +1,8 @@
+/*
+  Cache-Control: no-cache
+
+/update.json
+  Cache-Control: no-cache
+
+/assets/*
+  Cache-Control: public, max-age=300

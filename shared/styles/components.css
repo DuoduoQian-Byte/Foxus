@@ -1,0 +1,296 @@
+/* ============================================================================
+   公共组件（2026-11-12）：全站"长得一样的东西"只在这里定义一次。
+
+   视觉基准来自用户确认的设计稿（冰川蓝 #99D1FF / 海军蓝 #002244）：
+   深色模式用冰蓝发光，浅色模式用海军蓝压舱。
+
+   怎么用：
+     <link rel="stylesheet" href="/styles/tokens.css">
+     <link rel="stylesheet" href="/styles/components.css">
+     <style>（只写本页布局）</style>
+   ⚠ 注释里别再套一层注释括号：那会把这段说明**提前结束**，后面几行变成非法 CSS，
+     被浏览器连同紧接着的那条规则一起吞掉（2026-11-13 踩到，丢的是 .page-head）。
+
+   ⚠ 页面原来那份同名样式（.card / .ghost / table …）要**删掉**，否则它写在
+     components.css 后面、优先级更高，看着像没生效。
+   ⚠ 只新增类，不劫持浏览器默认样式：这里不写裸的 table / button / input 选择器。
+   ⚠ 值只从 tokens.css 取。这里出现新的色值是错的。
+   ========================================================================== */
+
+/* ── 滚动条（2026-12-08 用户定）─────────────────────────────────────────
+   全站竖向滚动条统一成「运行日志表格」那一款：宽 9px、透明轨道、
+   --line 灰拇指（悬停 --dim2），长度由内容自己决定。
+   ⚠ 别再给单个容器写 scrollbar-width / scrollbar-color —— Chromium 里那组
+     标准属性一旦出现就会接管渲染，外观和这款不一致；
+     也别再写自定义 ::-webkit-scrollbar，要改就改这里一处。 */
+*::-webkit-scrollbar{width:9px; height:9px}
+*::-webkit-scrollbar-track{background:transparent}
+*::-webkit-scrollbar-thumb{background:var(--line); border-radius:5px;
+                           border:2px solid transparent; background-clip:content-box}
+*::-webkit-scrollbar-thumb:hover{background:var(--dim2); background-clip:content-box}
+
+/* ── 禁用状态（2026-12-08 用户定）───────────────────────────────────────
+   所有不可点的控件统一显示禁止指针。这里破例写裸选择器：只针对 :disabled，
+   不改任何默认外观，只是把遗漏的禁用控件补上同一种指针。 */
+button:disabled, input:disabled, select:disabled, textarea:disabled{cursor:not-allowed}
+
+/* ── 页面骨架 ──────────────────────────────────────────────────────────── */
+/* 骨架防闪（2026-12-08 用户定，全站统一）：灰条先摆好但藏着，数据在 1000ms 内
+   回来就永远不出现；超过阈值才亮出来。计时器见 shared/js/skeleton-hold.js。 */
+.sk-wait .skb, .sk-wait .skel-area, .sk-wait .skel-item,
+.sk-wait .skel-ava, .sk-wait .skbar{visibility:hidden}
+.page-head{
+  position:sticky; top:0; z-index:var(--z-header);
+  background:var(--header-bg); backdrop-filter:blur(12px);
+  border-bottom:1px solid var(--line);
+  padding:var(--sp-3) var(--sp-5);
+  display:flex; align-items:center; gap:var(--sp-3); flex-wrap:wrap;
+}
+.page-head h1{margin:0; font-size:var(--t-5); font-weight:600; letter-spacing:.02em; white-space:nowrap}
+.page-head .built{
+  color:var(--dim); font-size:var(--t-3);
+  background:var(--tint); border:1px solid var(--line);
+  padding:2px 8px; border-radius:var(--r-pill); white-space:nowrap;
+}
+.page-head .spacer{flex:1}
+/* ⚠ 必须写 width:100%：好几个页面的 body 是 flex 纵向容器，而这里是 margin:0 auto。
+   纵向 flex 里横向 auto margin 会让子项按内容宽度收缩，换一份内容（表格行数、
+   提示词长短不同）整页宽度跟着变、位置左右跳（2026-12-08 提示词库踩到）。
+   width:100% 把宽度钉住，max-width 仍是上面那两档。 */
+.page-main{width:100%; max-width:1560px; margin:0 auto; padding:18px var(--sp-5) 40px}
+/* 嵌入「开发者维护」iframe 时（?embed=1）：外层二级栏已贴边，去掉上下重复留白；
+   左右保留 22px，内容不贴 iframe 边界。 */
+body.embed .page-main{padding-top:0; padding-bottom:0}
+/* 内容宽度只有两档（2026-11-13 用户定）：表格页 1560、索引页 920。
+   ⚠ 别再加第三档 —— 每多一档，翻页时内容左边缘就多跳一个位置。 */
+.lead{color:var(--dim); font-size:var(--t-3); margin:0 0 var(--sp-4)}
+
+/* 页面底色上那层极淡的品牌光晕。要用的页面给 body 加 class="bg-glow" */
+
+/* ── 卡片 ──────────────────────────────────────────────────────────────── */
+.card{
+  background:var(--panel); border:1px solid var(--line); border-radius:var(--r-md);
+  box-shadow:var(--shadow-card); overflow:hidden; margin-bottom:var(--sp-4);
+}
+
+/* 整块可点的卡片（索引页那种）：加 .link。hover 只亮边框与底色，不位移 */
+.card.link{
+  display:block; color:inherit; text-decoration:none;
+  transition:border-color var(--dur-fast) var(--ease),
+             background-color var(--dur-fast) var(--ease);
+}
+.card.link:hover{border-color:var(--accent); background:var(--raise)}
+.card.link:focus-visible{outline:2px solid var(--accent); outline-offset:2px}
+
+/* ── 按钮：只有四种长相，别再加第五种 ──────────────────────────────────── */
+.btn{
+  display:inline-flex; align-items:center; justify-content:center; gap:6px;
+  height:32px; padding:0 14px;
+  font:500 var(--t-3)/1 var(--font-sans);
+  border-radius:var(--r-sm); border:1px solid var(--line-strong);
+  background:var(--panel); color:var(--fg);
+  cursor:pointer; user-select:none;
+  transition:background var(--dur-fast) var(--ease),
+             border-color var(--dur-fast) var(--ease),
+             color var(--dur-fast) var(--ease);
+}
+a.btn{text-decoration:none}      /* 按钮写成 <a> 时不带下划线 */
+.btn:hover:not(:disabled){background:var(--raise); border-color:var(--accent)}
+.btn:focus-visible{outline:2px solid var(--accent); outline-offset:2px}
+.btn:disabled{opacity:.42; cursor:not-allowed}
+
+/* 主操作：实底。一屏最多一个 —— 它的作用是"告诉用户该点哪儿"，多了等于没有。
+   深色模式是浅蓝底深字，浅色模式是深蓝底白字，由 --accent-fg 管。 */
+.btn.primary{
+  background:var(--accent); border-color:transparent; color:var(--accent-fg);
+  font-weight:600; box-shadow:var(--accent-glow);
+}
+.btn.primary:hover:not(:disabled){background:var(--accent-hover); border-color:transparent}
+
+/* 删除：淡红底红字，hover 加深；不用整块实红，避免在表格里像报错 */
+.btn.danger{
+  background:var(--bad-soft); color:var(--bad-text);
+  border-color:color-mix(in srgb, var(--bad) 30%, transparent);
+}
+.btn.danger:hover:not(:disabled){
+  background:color-mix(in srgb, var(--bad) 18%, var(--panel));
+  border-color:var(--bad); color:var(--bad-text);
+}
+
+/* 幽灵：没有底和框，hover 才出现 —— 放在页头当图标按钮用 */
+.btn.ghost{background:transparent; border-color:transparent; color:var(--text2)}
+.btn.ghost:hover:not(:disabled){background:var(--accent-soft); border-color:transparent; color:var(--fg)}
+
+.btn.sm{height:26px; padding:0 10px; font-size:var(--t-3)}
+
+/* ── 图标（2026-12-08 用户定）───────────────────────────────────────────
+   图标的来源保持现状（字符图标 / 内联 SVG），这里只统一**大小与留白**：
+   · 三档尺寸 sm / md / lg，见 tokens.css；
+   · 图标按钮统一 28×28 方盒、6px 圆角、hover 淡底；
+   · 内联 SVG 用 class="icon"（默认 md），小图标 class="icon sm"。 */
+.ddcaret{font-size:var(--ico-sm); line-height:1; flex:none}
+.icon{display:inline-block; flex:none; width:var(--ico-md); height:var(--ico-md);
+      vertical-align:-.15em}
+.icon.sm{width:var(--ico-sm); height:var(--ico-sm)}
+.icon.lg{width:var(--ico-lg); height:var(--ico-lg)}
+
+/* 图标按钮（2026-12-07 起先只有刷新按钮，2026-12-08 收成全站统一）：
+   透明底、透明边框、只有图标；主界面那份在 timeline.css，两边属性保持一致。 */
+.icon-btn, .refresh-ico{
+  display:inline-flex; align-items:center; justify-content:center;
+  width:var(--ico-btn); height:var(--ico-btn); padding:0; flex:none;
+  border-radius:var(--r-sm); border:1px solid transparent;
+  background:transparent; color:var(--text2);
+  font:inherit; font-size:var(--ico-md); line-height:1; cursor:pointer;
+  transition:background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+.icon-btn:hover:not(:disabled), .refresh-ico:hover:not(:disabled){
+  background:var(--accent-soft); color:var(--fg);
+}
+.icon-btn:disabled, .refresh-ico:disabled{opacity:.45; cursor:not-allowed}
+.icon-btn svg, .refresh-ico svg{width:var(--ico-md); height:var(--ico-md); flex:none}
+/* ── 日期控件（2026-12-08 统一）────────────────────────────────────────
+   闭合态只有这一套：28px 高、--line-strong 描边、--r-sm 圆角、--input 底、
+   主文字色、等宽数字；左右翻页是同一尺寸的方按钮。
+   ⚠ 日期是导航不是主操作，不用强调色。 */
+.datefield{
+  display:inline-flex; align-items:center; justify-content:center; gap:6px;
+  height:28px; padding:0 12px; flex:none;
+  border:1px solid var(--line-strong); border-radius:var(--r-sm);
+  background:var(--input); color:var(--fg);
+  font:400 var(--t-3)/1 var(--font-sans); font-variant-numeric:tabular-nums;
+  cursor:pointer; white-space:nowrap;
+  transition:border-color var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease);
+}
+.datefield:hover:not(:disabled){border-color:var(--dim)}
+.datefield:disabled{color:var(--dim); cursor:not-allowed}
+.datefield > span{min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.datefield .ddcaret, .datefield svg{color:var(--dim2); flex:none}
+.datefield-step{
+  display:inline-flex; align-items:center; justify-content:center;
+  width:28px; height:28px; padding:0; flex:none;
+  border:1px solid var(--line-strong); border-radius:var(--r-sm);
+  background:var(--panel); color:var(--text2);
+  font:inherit; font-size:var(--ico-md); line-height:1; cursor:pointer;
+  transition:border-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+.datefield-step:hover:not(:disabled){border-color:var(--dim); color:var(--fg)}
+.datefield-step:disabled{color:var(--dim2); cursor:not-allowed}
+
+/* 刷新完成提示（2026-12-07）：嵌入页与主界面右下角同形态，2.6 秒自动消失。 */
+.refresh-toast{
+  position:fixed; right:22px; bottom:22px; z-index:var(--z-toast);
+  max-width:340px; padding:9px 14px; border-radius:9px;
+  background:var(--panel); border:1px solid var(--line); color:var(--text2);
+  font-size:var(--t-3); box-shadow:var(--shadow-float);
+  opacity:0; transform:translateY(6px); pointer-events:none;
+  transition:opacity var(--dur-base) var(--ease), transform var(--dur-base) var(--ease);
+}
+.refresh-toast.on{opacity:1; transform:none}
+.refresh-toast.err{color:var(--bad-text);
+  border-color:color-mix(in srgb, var(--bad) 45%, transparent)}
+
+/* ── 输入框 / 下拉 ─────────────────────────────────────────────────────── */
+.input, .select{
+  height:32px; min-width:220px; padding:0 10px;
+  border:1px solid var(--line-strong); border-radius:var(--r-sm);
+  background:var(--input); color:var(--fg);
+  font:var(--t-3)/1 var(--font-sans); outline:none;
+  transition:border-color var(--dur-fast), box-shadow var(--dur-fast), background var(--dur-fast);
+}
+.input::placeholder{color:var(--dim2)}
+.input:hover, .select:hover{border-color:var(--dim)}
+.input:focus, .select:focus{
+  border-color:var(--accent); background:var(--panel);
+  box-shadow:0 0 0 3px var(--accent-soft);
+}
+.field{display:flex; align-items:center; gap:var(--sp-3); margin-bottom:var(--sp-3)}
+.field > label{width:110px; flex-shrink:0; color:var(--text2); font-size:var(--t-3); font-weight:500}
+.field .hint{color:var(--dim); font-size:var(--t-3)}
+
+/* ── 表格 ────────────────────────────────────────────────────────────────
+   2026-12-08 用户定：全站数据表格以「变量总表」为唯一标准 ——
+   表头 --tint 底、--dim、--t-3、600；单元格 --t-3、留白 7px 12px；
+   行悬停 --accent-soft。各页只保留结构差异（吸顶、固定行高、勾选列等），
+   不要再自己声明留白 / 表头字重 / 悬停色。 */
+.table{width:100%; border-collapse:collapse; font-size:var(--t-3)}
+.table th{
+  text-align:left; padding:7px 12px;
+  font-size:var(--t-3); font-weight:500; color:var(--dim);
+  background:var(--tint); border-bottom:1px solid var(--line); white-space:nowrap;
+}
+.table td{
+  padding:7px 12px; border-bottom:1px solid var(--line);
+  color:var(--text2); vertical-align:middle;
+}
+.table tr:last-child td{border-bottom:none}
+.table tbody tr{transition:background-color var(--dur-fast)}
+.table tbody tr:hover{background:var(--accent-soft)}
+/* 吸顶表头：底必须是**不透明**的，再叠一层 tint 还原本来的表头色 */
+
+.mono{font-family:var(--font-mono); font-size:.94em}
+
+/* ── 指标卡 ────────────────────────────────────────────────────────────── */
+.metrics{display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr));
+         gap:var(--sp-3); margin-bottom:var(--sp-5)}
+.metric{
+  position:relative; background:var(--panel); border:1px solid var(--line);
+  border-radius:var(--r-md); padding:var(--sp-4) 18px;
+  box-shadow:var(--shadow-card); overflow:hidden;
+}
+.metric::before{
+  content:""; position:absolute; left:0; top:14px; bottom:14px; width:3px;
+  border-radius:0 3px 3px 0; background:var(--accent); opacity:.85;
+}
+.metric .n{font-size:var(--t-6); font-weight:700; letter-spacing:-.02em;
+           color:var(--fg); line-height:1.2; font-variant-numeric:tabular-nums}
+.metric .l{margin-top:4px; font-size:var(--t-3); color:var(--dim)}
+
+/* ── 分段页签 ──────────────────────────────────────────────────────────── */
+.tabs{
+  display:inline-flex; gap:2px; padding:3px;
+  background:var(--input); border:1px solid var(--line); border-radius:var(--r-sm);
+}
+.tab{
+  height:26px; padding:0 14px; border:none; border-radius:4px;
+  background:transparent; color:var(--dim);
+  font:500 var(--t-3)/1 var(--font-sans); cursor:pointer;
+  transition:background var(--dur-fast), color var(--dur-fast);
+}
+.tab:hover:not(.on){color:var(--fg)}
+.tab.on{background:var(--panel); color:var(--fg); font-weight:600;
+        box-shadow:0 1px 3px rgba(0,0,0,.14), 0 0 0 1px var(--line)}
+
+/* ── 提示条 ────────────────────────────────────────────────────────────── */
+.notice{
+  padding:10px 14px; margin-bottom:var(--sp-2);
+  border:1px solid var(--line-strong); border-left:3px solid var(--accent);
+  border-radius:var(--r-sm); background:var(--accent-soft);
+  color:var(--text2); font-size:var(--t-3); line-height:1.8;
+}
+.notice b{color:var(--fg)}
+.notice.ok{border-color:color-mix(in srgb, var(--ok) 25%, transparent);
+           border-left-color:var(--ok); background:var(--ok-soft)}
+.notice.ok b{color:var(--ok)}
+.notice.warn{border-color:color-mix(in srgb, var(--warn) 25%, transparent);
+             border-left-color:var(--warn); background:var(--warn-soft)}
+.notice.warn b{color:var(--warn)}
+.notice.bad{border-color:color-mix(in srgb, var(--bad) 25%, transparent);
+            border-left-color:var(--bad); background:var(--bad-soft)}
+.notice.bad b{color:var(--bad)}
+
+/* ── 徽标：前面带一个状态点 ────────────────────────────────────────────── */
+.badge{
+  display:inline-flex; align-items:center; gap:5px;
+  padding:2px 9px; border-radius:var(--r-pill);
+  font-size:var(--t-3); font-weight:500; line-height:1.4;
+  background:var(--input); color:var(--dim);
+}
+.badge::before{content:""; width:6px; height:6px; border-radius:50%; background:currentColor}
+.badge.ok{background:var(--ok-soft); color:var(--ok)}
+.badge.warn{background:var(--warn-soft); color:var(--warn)}
+.badge.bad{background:var(--bad-soft); color:var(--bad)}
+
+/* ── 空状态 ────────────────────────────────────────────────────────────── */
+.empty{padding:40px 20px; text-align:center; color:var(--dim); font-size:var(--t-3); line-height:1.8}
+

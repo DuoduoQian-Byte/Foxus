@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Foxus · 提示词</title>
+<link rel="stylesheet" href="/styles/tokens.css">
+<link rel="stylesheet" href="/styles/components.css">
+<style>
+  /* 只写本页布局；颜色 / 字号 / 间距一律取自 tokens.css */
+  /* 全站文字允许选中复制（2026-10-26 用户定）。 */
+  *, *::before, *::after { -webkit-user-select: text; user-select: text; }
+  *{box-sizing:border-box}
+  /* 两栏内容高度随所选提示词 / 目录变化，滚动条出现 / 消失会让栏内文字横向重排。 */
+  html{scrollbar-gutter:stable; height:100%}
+  body{margin:0; height:100%; display:flex; flex-direction:column;
+       background:var(--bg); color:var(--fg);
+       font:var(--t-3)/1.6 var(--font-sans)}
+
+  /* 两行式页头：标题行 + 文件页签行（本页特有，别的页只有一行） */
+  .page-head.ph2{flex-direction:column; align-items:stretch; gap:0; padding-bottom:0}
+  .hdrow{display:flex; align-items:center; gap:var(--sp-3); flex-wrap:wrap}
+  .hdrow .spacer{flex:1}          /* 组件里 .spacer 只在 .page-head 直系生效 */
+  /* 嵌入到「高级 › 开发者维护」的 iframe 时（`?embed=1`）：外层已有标题，整条页头都不画 */
+  body.embed .page-head{display:none}
+
+  /* 双栏工作区：左目录、右详情；高度随外层大卡片撑满 */
+  .pm-grid{display:flex; gap:14px; align-items:stretch; flex:1; min-height:480px}
+  .page-main{flex:1; min-height:0; display:flex; flex-direction:column; padding-bottom:0}
+  .page-main > .card{flex:1; min-height:0; display:flex; flex-direction:column;
+                     padding:14px 16px 12px; margin-bottom:0}
+
+  .pm-list{width:224px; flex:0 0 224px; background:var(--panel); border:1px solid var(--line);
+           border-radius:var(--r-sm); padding:12px 8px; overflow-y:auto; scrollbar-gutter:stable}
+  /* 分组标题是纯标签，不是按钮：小号、弱色、字距拉开，并和上一组用分隔线切开。
+     （2026-12-08 用户报：分组标题和可点击条目长得一样，层级分不出来。） */
+  .grp{font-size:var(--t-3); font-weight:600; color:var(--dim); padding:14px 8px 6px;
+       letter-spacing:.06em; cursor:default; user-select:none}
+  .grp:first-child{padding-top:2px}
+  .grp:not(:first-child){border-top:1px solid var(--line)}
+  .item{padding:7px 10px; margin-bottom:2px; border-radius:var(--r-sm);
+        color:var(--text2); font-size:var(--t-3); background:var(--input);
+        cursor:pointer; border:1px solid transparent; display:flex; align-items:baseline; gap:7px;
+        transition:background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease),
+                   border-color var(--dur-fast) var(--ease)}
+  .item:hover{background:var(--raise); color:var(--fg)}
+  .item.on{background:var(--accent-soft); color:var(--accent); font-weight:600;
+           border-color:color-mix(in srgb, var(--accent) 45%, transparent);
+           box-shadow:inset 3px 0 0 var(--accent)}
+  .item .nm{flex:1 1 auto}
+  .item .mk{font-size:var(--t-3); color:var(--dim2); white-space:nowrap; font-weight:400}
+  .item .mk.bad{color:var(--bad)}
+
+  /* 首屏骨架：灰条放进成品同款结构，高度由各自 line-height 撑出。 */
+  .skb{display:inline-block; height:.85em; border-radius:3px;
+       background:var(--line-strong); vertical-align:middle}
+  .skel{pointer-events:none}
+  .skel-item{background:var(--input)}
+
+  .pm-detail{flex:1 1 620px; min-width:0; background:var(--panel); border:1px solid var(--line);
+             border-radius:var(--r-sm); padding:18px 22px; display:flex; flex-direction:column;
+             overflow:hidden}
+
+  .detail-top{display:flex; align-items:center; justify-content:space-between; gap:12px;
+              padding-bottom:10px; border-bottom:1px solid var(--line); margin-bottom:10px;
+              flex-shrink:0; flex-wrap:wrap}
+  .title-group{display:flex; align-items:baseline; gap:10px}
+  .detail-title{font-size:var(--t-4); font-weight:600; margin:0}
+  .detail-module{font-size:var(--t-3); color:var(--accent); font-weight:500;
+                 background:var(--tint); padding:1px 7px; border-radius:3px;
+                 border:1px solid var(--line)}
+  .metrics{display:flex; align-items:center; gap:14px; font-size:var(--t-3); color:var(--dim);
+           font-variant-numeric:tabular-nums}
+  .metrics b{color:var(--fg); font-weight:600}
+
+  .source-note{font-size:var(--t-3); color:var(--dim); margin:0 0 12px; flex-shrink:0}
+  .source-note .mono{color:var(--accent); background:var(--tint); border:1px solid var(--line);
+                     border-radius:3px; padding:1px 5px}
+
+  .spec-grid{display:flex; flex-direction:column; gap:8px; margin-bottom:12px; flex-shrink:0}
+  .spec-box{background:var(--input); border:1px solid var(--line); border-radius:var(--r-sm);
+            padding:9px 12px}
+  .spec-box-row{display:flex; align-items:center; justify-content:space-between; gap:10px}
+  .spec-label{font-size:var(--t-3); font-weight:600; color:var(--text2); margin-bottom:6px}
+  .spec-box-row .spec-label{margin-bottom:0}
+  .field-list{display:flex; align-items:center; gap:6px; flex-wrap:wrap}
+  .tag{display:inline-block; padding:2px 7px; border-radius:3px; font-size:var(--t-3);
+       background:var(--input); border:1px solid var(--line); color:var(--accent);
+       font-family:var(--font-mono); font-weight:500}
+  .tag.miss{color:var(--bad); border-color:var(--bad)}
+  .placeholder-table{display:flex; flex-direction:column; gap:6px}
+  .placeholder-item{display:flex; align-items:baseline; gap:10px; font-size:var(--t-3)}
+  .placeholder-item .tag{flex-shrink:0}
+  .placeholder-desc{color:var(--text2)}
+
+  .prompt-shell{position:relative; flex:1; display:flex; flex-direction:column;
+                min-height:0; border:1px solid var(--line); border-radius:var(--r-sm);
+                background:var(--panel)}
+  .copy-btn{position:absolute; top:8px; right:12px; z-index:5; width:var(--ico-btn); height:var(--ico-btn);
+            border-radius:3px; border:1px solid var(--line); background:var(--panel);
+            color:var(--text2); display:inline-flex; align-items:center; justify-content:center;
+            cursor:pointer; padding:0}
+  .copy-btn:hover{border-color:var(--accent); color:var(--accent); background:var(--tint)}
+  .copy-btn.ok{border-color:var(--ok); color:var(--ok); background:var(--ok-soft)}
+  .prompt-pre{flex:1; margin:0; padding:12px 44px 14px 14px; overflow:auto;
+             scrollbar-gutter:stable; background:var(--bg);
+              font:var(--t-3)/1.6 var(--font-mono); color:var(--fg);
+              white-space:pre-wrap; word-break:break-word}
+
+  @media (max-width:900px){
+    .pm-grid{flex-direction:column}
+    .pm-list{width:100%; flex:0 0 auto}
+    .pm-detail{min-height:420px}
+  }
+</style>
+{{include partials/font-scale.html}}
+<script src="/js/ui-kit.js"></script>
+<script src="/js/skeleton-hold.js"></script>
+</head>
+<body>
+{{include partials/light-class.html}}
+<header class="page-head ph2">
+  <div class="hdrow">
+    <h1>Foxus · 提示词</h1>
+    <span class="spacer"></span>
+  </div>
+</header>
+
+<main class="page-main">
+  <div class="card">
+    <div id="stale"></div>
+    <div class="pm-grid">
+      <aside class="pm-list" id="list"></aside>
+      <section class="pm-detail" id="view"></section>
+    </div>
+  </div>
+</main>
+
+<script>
+// ═══════════════════════════════════════════════════════════════════════
+//  这一页是什么
+//
+//  **只看的，不能改**（用户 2026-10-12 定的）。用途是随时跟踪全部 AI 提示词
+//  现在长什么样、哪一份动过、动一下会牵动哪一层缓存。
+//  要改提示词就去改它自己的源文件 —— 详情顶部写着住在哪个文件。
+//
+//  ⚠ 这一页的数据**每次加载都从磁盘现取**，所以改完源码刷新就是最新的。
+//    只有一个例外：Node 侧那几份的默认原文是服务进程启动时 import 进来的常量，
+//    改完必须**重启服务**。服务会告诉我们"哪些源文件是在它起来之后被改的"，
+//    顶上那条黄字就是它 —— 没有那条提示的话，你看到的是一份"服务启动那一刻的
+//    快照"，而人会以为它就是当前源码。
+// ═══════════════════════════════════════════════════════════════════════
+
+const { $, esc } = UIK;
+
+const state = { items: [], cur: null, stale: [] };
+
+const skb = w => '<span class="skb" style="width:' + w + '"></span>';
+
+/** 首屏骨架：左目录按现有三组、右详情按成品顺序摆好，数据回来就地替换。 */
+function renderSkeleton(){
+  const groups = [['Browser Observer', 5], ['Desktop Observer', 3], ['Day Observer', 2]];
+  $('list').innerHTML = groups.map(([g, n]) =>
+    '<div class="grp">' + skb('86px') + '</div>'
+    + Array.from({ length: n }, () =>
+      '<div class="item skel skel-item"><span class="nm">' + skb('72%') + '</span></div>').join('')).join('');
+
+  $('view').innerHTML =
+      '<div class="detail-top">'
+      + '<div class="title-group"><h2 class="detail-title">' + skb('110px') + '</h2>'
+        + '<span class="detail-module">' + skb('70px') + '</span></div>'
+      + '<div class="metrics"><span>' + skb('56px') + '</span>'
+        + '<span>' + skb('80px') + '</span></div>'
+    + '</div>'
+    + '<p class="source-note">' + skb('45%') + '</p>'
+    + '<div class="spec-grid">'
+      + '<div class="spec-box"><div class="spec-label">' + skb('52px') + '</div>'
+        + '<div class="placeholder-table">'
+        + '<div class="placeholder-item"><span class="tag">' + skb('74px') + '</span>'
+          + '<span class="placeholder-desc">' + skb('160px') + '</span></div>'
+        + '<div class="placeholder-item"><span class="tag">' + skb('74px') + '</span>'
+          + '<span class="placeholder-desc">' + skb('180px') + '</span></div>'
+        + '</div></div>'
+      + '<div class="spec-box spec-box-row"><span class="spec-label">' + skb('56px') + '</span>'
+        + '<div class="field-list">'
+        + ['74px', '62px', '52px'].map(w => '<span class="tag">' + skb(w) + '</span>').join('')
+        + '</div></div>'
+    + '</div>'
+    + '<div class="prompt-shell"><pre class="prompt-pre">'
+      + [72, 88, 46, 80, 64, 90, 58, 76, 84, 52, 70, 86, 44, 78]
+        .map(w => skb(w + '%')).join('<br>')
+    + '</pre></div>';
+  skHold();
+}
+
+async function load(){
+  let d;
+  try{
+    d = await (await fetch('/api/prompts')).json();
+  }catch(e){
+    $('list').innerHTML = '<div class="source-note">本地服务连接失败。请重启 Foxus 后再试。</div>';
+    $('view').innerHTML = '';
+    skDone();
+    return false;
+  }
+  if(d.error){ $('view').innerHTML = '<div class="source-note">' + esc(d.error) + '</div>'; skDone(); return false; }
+  state.items = d.items || [];
+  state.stale = d.stale || [];
+  // 先定当前项再画目录：否则首次进入时没有 .on，左目录看不出哪一项被选中
+  // （2026-12-08 用户报“可点击与不可点击分不出来”的一处来源）。
+  if(!state.cur || !state.items.some(x => x.id === state.cur)) state.cur = state.items[0].id;
+  renderStale();
+  renderList();
+  renderView();
+  skDone();
+  return true;
+}
+
+function renderStale(){
+  if(!state.stale.length){ $('stale').innerHTML = ''; return; }
+  $('stale').innerHTML = '<div class="notice warn">'
+    + '<b>服务启动后以下源文件已修改：</b><br>'
+    + state.stale.map(f => '<span class="mono">' + esc(f) + '</span>').join('<br>')
+    + '<br>当前页面仍为启动时的旧版本，需重启 Foxus后方可生效</div>';
+}
+
+function renderList(){
+  let h = '', grp = '';
+  for(const it of state.items){
+    if(it.owner !== grp){ grp = it.owner; h += '<div class="grp">' + esc(grp) + '</div>'; }
+    const mk = it.missing.length ? '<span class="mk bad">缺字段</span>' : '';
+    h += '<div class="item' + (it.id === state.cur ? ' on' : '') + '" data-id="' + esc(it.id) + '">'
+      + '<span class="nm">' + esc(it.name) + '</span>' + mk + '</div>';
+  }
+  $('list').innerHTML = h;
+  for(const el of $('list').querySelectorAll('.item'))
+    el.addEventListener('click', () => { state.cur = el.dataset.id; renderList(); renderView(); });
+}
+
+function renderView(){
+  const it = state.items.find(x => x.id === state.cur);
+  if(!it) return;
+  const vars = Object.entries(it.vars || {});
+
+  $('view').innerHTML =
+      '<div class="detail-top">'
+      + '<div class="title-group">'
+        + '<h2 class="detail-title">' + esc(it.name) + '</h2>'
+        + '<span class="detail-module">' + esc(it.owner) + '</span>'
+      + '</div>'
+      + '<div class="metrics">'
+        + '<span><b>' + it.chars.toLocaleString('zh-CN') + '</b> 字</span>'
+        + '<span>约 <b>' + it.tokens.toLocaleString('zh-CN') + '</b> token</span>'
+      + '</div>'
+    + '</div>'
+    + '<p class="source-note">定义于 <span class="mono">' + esc(it.where) + '</span></p>'
+    + '<div class="spec-grid">'
+      + (vars.length
+          ? '<div class="spec-box">'
+            + '<div class="spec-label">占位符</div>'
+            + '<div class="placeholder-table">'
+            + vars.map(([k, v]) => '<div class="placeholder-item">'
+                + '<span class="tag">{{' + esc(k) + '}}</span>'
+                + '<span class="placeholder-desc">' + esc(v) + '</span>'
+                + '</div>').join('')
+            + '</div></div>'
+          : '')
+      + '<div class="spec-box spec-box-row">'
+        + '<span class="spec-label">变量引入</span>'
+        + '<div class="field-list">'
+        + it.need.map(k => '<span class="tag' + (it.missing.includes(k) ? ' miss' : '') + '">'
+            + esc(k) + '</span>').join('')
+        + '</div>'
+      + '</div>'
+    + '</div>'
+    + '<div class="prompt-shell">'
+      + '<button class="copy-btn" id="copy">'
+        + '<svg class="icon" id="iconCopy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'
+          + '<rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>'
+          + '<path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>'
+        + '</svg>'
+        + '<svg class="icon" id="iconCheck" style="display:none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">'
+          + '<polyline points="20 6 9 17 4 12"></polyline>'
+        + '</svg>'
+      + '</button>'
+      + '<pre class="prompt-pre" id="ptext">' + esc(it.text) + '</pre>'
+    + '</div>';
+
+  $('copy').addEventListener('click', async () => {
+    const btn = $('copy');
+    try{
+      await navigator.clipboard.writeText(it.text);
+      btn.classList.add('ok');
+      $('iconCopy').style.display = 'none';
+      $('iconCheck').style.display = 'block';
+      setTimeout(() => {
+        btn.classList.remove('ok');
+        $('iconCopy').style.display = 'block';
+        $('iconCheck').style.display = 'none';
+      }, 1500);
+    }catch{ /* 复制失败：不改外观，正文可手动选择 */ }
+  });
+}
+
+// 嵌入到「高级 › 开发者维护」的 iframe（?embed=1）时收起自己的页头 —— 导航由外层负责。
+if(new URLSearchParams(location.search).get('embed') === '1'){
+  document.body.classList.add('embed');
+}
+renderSkeleton();
+load();
+// 页面上的 tooltip 写的是「每24h自动刷新」：这里真的挂一个 24 小时定时器。
+setInterval(load, 24 * 60 * 60 * 1000);
+</script>
+</body>
+</html>

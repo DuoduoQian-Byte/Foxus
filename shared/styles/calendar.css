@@ -1,0 +1,62 @@
+/* ============================================================================
+   单日日历（2026-12-08 统一）
+
+   时间线 / 异常记录 / 判定详情 / 运行日志 / 模型定价例外日期共用这一份。
+   结构与文案由 `shared/js/ui-kit.js` 的 `UIK.calPopHtml` 生成，这里只管外观。
+   ⚠ 页面只允许覆盖**弹层位置**（top / right），颜色、尺寸、状态一律在这里改。
+   范围日历（用量页 `vu-calpop`）外观向本文件对齐，逻辑独立。
+   ============================================================================ */
+
+.calpop{
+  position:absolute; top:calc(100% + 6px); right:0; z-index:70; width:302px;
+  background:var(--panel); border:1px solid var(--line); border-radius:var(--r-md);
+  padding:var(--sp-3); box-shadow:var(--shadow-float);
+  display:flex; flex-direction:column; gap:9px;
+}
+.calpop[hidden]{display:none}
+
+.calhead{display:flex; align-items:center; justify-content:space-between}
+.caltitle{font-size:var(--t-3); color:var(--fg); font-weight:600;
+  font-variant-numeric:tabular-nums}
+.calarrow{background:none; border:0; color:var(--dim); cursor:pointer;
+  border-radius:var(--r-sm); width:24px; height:24px; font-family:inherit;
+  font-size:var(--ico-md); line-height:1; padding:0}
+.calarrow:hover:not(:disabled){background:var(--input); color:var(--fg)}
+.calarrow:disabled{opacity:.2; cursor:not-allowed}
+
+.calhint{font-size:var(--t-3); color:var(--accent); background:var(--accent-soft);
+  border:1px solid var(--line); border-radius:var(--r-sm); padding:4px; text-align:center}
+
+.calweek,.calgrid{display:grid; grid-template-columns:repeat(7,1fr); gap:2px}
+.calweek{text-align:center; font-size:var(--t-3); color:var(--faint)}
+.calgrid{transition:opacity .18s ease, transform .18s ease}
+.calgrid.slide{opacity:0; transform:translateY(6px)}
+
+/* 可点日期用主文字色；不可点日期压到 faint、降不透明度并划掉 ——
+   两者的对比要一眼分得出（2026-12-08 用户要求）。 */
+.calcell{
+  height:28px; display:flex; align-items:center; justify-content:center;
+  border-radius:var(--r-sm); color:var(--fg); font-size:var(--t-3);
+  cursor:pointer; font-variant-numeric:tabular-nums;
+}
+.calcell:hover:not(.disabled):not(.selected){background:var(--input)}
+/* 非本月但仍可点的日子：比本月弱一档，但明显强于禁用日期 */
+.calcell.other{color:var(--dim)}
+.calcell.selected{background:var(--raise); color:var(--fg); font-weight:600}
+.calcell.today{box-shadow:inset 0 0 0 1px var(--accent)}
+.calcell.today.selected{box-shadow:none}
+.calcell.disabled{
+  color:var(--faint); opacity:.55; cursor:not-allowed;
+  pointer-events:none; text-decoration:line-through;
+}
+
+.calfoot{display:flex; align-items:center; justify-content:space-between;
+  border-top:1px solid var(--line); padding-top:9px; font-size:var(--t-3)}
+.calfoot .l{color:var(--accent); background:none; border:0; font-family:inherit;
+  font-size:var(--t-3); line-height:1.2; cursor:pointer; padding:0}
+.calfoot .l:hover{color:var(--fg)}
+.calfoot .r{display:flex; gap:6px}
+.calfoot .r button{height:26px; padding:0 10px; border-radius:var(--r-sm);
+  font-family:inherit; font-size:var(--t-3); cursor:pointer;
+  border:1px solid var(--line); background:var(--input); color:var(--text2)}
+.calfoot .r button:hover{color:var(--fg)}

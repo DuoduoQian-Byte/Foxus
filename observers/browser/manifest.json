@@ -1,0 +1,66 @@
+{
+  "manifest_version": 3,
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAub3BOE5LCfEVpLjxQr8l/t8KfEX+q0CUOoe+8MpztW5Mo4ns/P6W7EpLC6W4+o46L6G/+yYnVhMAJrC9zkrIGU3E+r8vj2vBzyGu4xRM+pUnUDQihJwYvkpwwRxPKrLgtIU+WSX89tiyqVV0myqI1LiPsSc9or5V5gVImJsdMgYDfCRZjRiyfQ9rj/CmVFfzKZRLdSKbu9JvbvHgkaBI9q48Y73EH2N8wCpcWmMKtOfHYtSAmUKtxzPul3kjTusmg/fLBf05ZFK32SniALBERMygZX2RHMBAxhZFBpI/hU5dwOVUbP9+q69WMOsnMa4kxP+n+kpuDcwDhEmCdd6FPwIDAQAB",
+  "name": "Foxus",
+  "version": "0.2.0",
+  "description": "浏览器页面的监督判断与拦截：认出分心页面就盖住，四种放行和桌面端共用一份配额。",
+  "permissions": [
+    "storage",
+    "alarms",
+    "idle",
+    "tabs"
+  ],
+  "host_permissions": [
+    "<all_urls>",
+    "file:///*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "action": {
+    "default_title": "Browser Observer",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "<all_urls>",
+        "file:///*"
+      ],
+      "js": [
+        "bridge.js"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "matches": [
+        "<all_urls>",
+        "file:///*"
+      ],
+      "js": [
+        "appeal-capture.js",
+        "pass-rules.js",
+        "domain.js",
+        "site-kind.js",
+        "list-meta.js",
+        "page-basis.js",
+        "page-identity.js",
+        "content.js"
+      ],
+      "run_at": "document_idle",
+      "world": "ISOLATED"
+    }
+  ]
+}
