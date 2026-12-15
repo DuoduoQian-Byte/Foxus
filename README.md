@@ -2,6 +2,12 @@
 
 **让分心止于当下，时间清晰可见。**
 
+[🌐 官方网站](https://foxus-lab.netlify.app/)
+
+<p align="center">
+  <a href="https://foxus-lab.netlify.app/"><img src="assets/screenshots/gallery-scroll.svg" alt="Foxus 界面展示，点击查看官网全部界面" width="100%"></a>
+</p>
+
 Foxus 是一款适用于 Windows 的本地专注工具。它结合桌面窗口与浏览器页面的实际内容，根据用户设定的专注目标识别分心活动，提供实时拦截，并自动生成每日活动时间线与时间分配统计。
 
 同一个网站或软件，可以承载不同类型的活动。Foxus 不以应用名称作为唯一判断依据，而是结合实际活动内容进行判定。
@@ -12,11 +18,7 @@ Foxus 是一款适用于 Windows 的本地专注工具。它结合桌面窗口�
 - **费用：** 免费开源，模型 API 调用费用由用户自行承担
 - **数据存储：** 本机
 
-<p align="center">
-  <a href="https://foxus-lab.netlify.app/"><img src="assets/screenshots/gallery-scroll.svg" alt="Foxus 界面展示，点击查看官网全部界面" width="100%"></a>
-</p>
 
-[🌐 官方网站](https://foxus-lab.netlify.app/)
 
 ## 核心功能
 
