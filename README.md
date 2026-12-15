@@ -13,8 +13,7 @@ Foxus 是一款适用于 Windows 的本地专注工具。它结合桌面窗口�
 - **数据存储：** 本机
 
 <p align="center">
-  <a href="assets/screenshots/timeline-day.png"><img src="assets/screenshots/timeline-day.png" alt="Foxus 时间线日视图" width="49%"></a>
-  <a href="assets/screenshots/timeline-week.png"><img src="assets/screenshots/timeline-week.png" alt="Foxus 时间线周视图" width="49%"></a>
+  <a href="https://foxus-lab.netlify.app/"><img src="assets/screenshots/gallery-scroll.svg" alt="Foxus 界面展示，点击查看官网全部界面" width="100%"></a>
 </p>
 
 [🌐 官方网站](https://foxus-lab.netlify.app/)
