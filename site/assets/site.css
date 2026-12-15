@@ -27,6 +27,7 @@
   --band-line: rgba(162, 211, 255, 0.24);
   --band-link: #a2d3ff;
   --shadow: 0 28px 70px -32px rgba(0, 35, 66, 0.3), 0 2px 6px rgba(0, 35, 66, 0.05);
+  --shot-bg: #f4f8fc;
   --radius: 16px;
   --container: 1200px;
   --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei UI",
@@ -547,38 +548,123 @@ html.dark .icon-moon {
   object-fit: contain;
 }
 
+.shot-gallery {
+  display: block;
+  background: var(--shot-bg);
+}
+
+.shot-viewport {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  cursor: grab;
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+  overscroll-behavior-x: contain;
+}
+
+.shot-viewport.is-dragging {
+  cursor: grabbing;
+}
+
+.shot-track {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  will-change: transform;
+}
+
+.shot-track .shot-slide {
+  flex: 0 0 100%;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+.shot-nav {
+  position: absolute;
+  top: 50%;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 6px 18px rgba(0, 35, 66, 0.16);
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(-50%);
+  transition: opacity 0.2s ease, background-color 0.2s ease, border-color 0.2s ease;
+}
+
+.shot-nav svg {
+  width: 18px;
+  height: 18px;
+}
+
+.shot-prev {
+  left: 14px;
+}
+
+.shot-next {
+  right: 14px;
+}
+
+.shot-gallery:hover .shot-nav,
+.shot-gallery:focus-within .shot-nav,
+.shot-nav:focus-visible {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.shot-nav:hover {
+  background: var(--surface-tint);
+  border-color: var(--line-strong);
+}
+
+.shot-nav:active {
+  transform: translateY(-50%) scale(0.96);
+}
+
+.shot-viewport:focus-visible {
+  outline-offset: -3px;
+}
+
+@media (hover: none) {
+  .shot-nav {
+    display: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .shot-nav {
+    width: 32px;
+    height: 32px;
+  }
+
+  .shot-prev {
+    left: 8px;
+  }
+
+  .shot-next {
+    right: 8px;
+  }
+}
+
 .shot-caption {
   margin: 14px 0 0;
   font-size: 13px;
   line-height: 1.6;
-  color: var(--ink-mute);
-}
-
-.shot-placeholder {
-  padding: 24px;
-  text-align: center;
-  user-select: none;
-}
-
-.shot-kicker {
-  display: block;
-  margin-bottom: 6px;
-  font-family: var(--mono);
-  font-size: 12px;
-  color: var(--ink-mute);
-}
-
-.shot-placeholder p {
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--ink-soft);
-}
-
-.shot-placeholder .shot-path {
-  margin-top: 4px;
-  font-family: var(--mono);
-  font-size: 12px;
-  font-weight: 400;
   color: var(--ink-mute);
 }
 

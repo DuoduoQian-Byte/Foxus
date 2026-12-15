@@ -98,16 +98,28 @@
         </div>
       </div>
 
-      <!-- 截图：把文件放到 assets/screenshot.png 即自动替换下方占位框。 -->
-      <figure class="shot">
-        <img id="softwareScreenshot" src="./assets/screenshot.png" alt="Foxus 时间线界面截图" width="1920" height="1109" hidden
-             onload="this.hidden=false;document.getElementById('screenshotPlaceholder').hidden=true"
-             onerror="this.hidden=true;document.getElementById('screenshotPlaceholder').hidden=false">
-        <div class="shot-placeholder" id="screenshotPlaceholder">
-          <span class="shot-kicker">SCREENSHOT · 16:9</span>
-          <p>软件截图占位区域</p>
-          <p class="shot-path">./assets/screenshot.png</p>
+      <!-- 界面截图展示：横向自动滚动，支持拖动、横向滚动与方向键，循环无缝。 -->
+      <figure class="shot shot-gallery" id="shotGallery">
+        <div class="shot-viewport" id="shotViewport" tabindex="0" role="region" aria-label="Foxus 界面截图展示，可横向滚动查看">
+          <div class="shot-track" id="shotTrack">
+            <img class="shot-slide" src="./assets/gallery/01-timeline-day.png" alt="时间线日视图" width="1920" height="1109" decoding="async" draggable="false">
+            <img class="shot-slide" src="./assets/gallery/02-timeline-week.png" alt="时间线周视图" width="1920" height="1109" decoding="async" draggable="false">
+            <img class="shot-slide" src="./assets/gallery/03-config-lists.png" alt="规则配置黑白名单" width="1920" height="1109" decoding="async" draggable="false">
+            <img class="shot-slide" src="./assets/gallery/04-usage-stats.png" alt="用量统计数据" width="1920" height="1109" decoding="async" draggable="false">
+            <img class="shot-slide" src="./assets/gallery/05-usage-limits.png" alt="AI 调用限额配置" width="1920" height="1109" decoding="async" draggable="false">
+            <img class="shot-slide" src="./assets/gallery/06-journal-cache.png" alt="日志与记录缓存管理" width="1920" height="1139" decoding="async" draggable="false">
+            <img class="shot-slide" src="./assets/gallery/07-journal-logs.png" alt="日志与记录运行日志" width="1920" height="1139" decoding="async" draggable="false">
+            <img class="shot-slide" src="./assets/gallery/08-settings-api.png" alt="设置 API 密钥" width="1920" height="1113" decoding="async" draggable="false">
+            <img class="shot-slide" src="./assets/gallery/09-settings-mode.png" alt="设置运行模式" width="1920" height="1108" decoding="async" draggable="false">
+            <img class="shot-slide" src="./assets/gallery/10-dev-storage.png" alt="开发者维护存储与台账" width="1920" height="1108" decoding="async" draggable="false">
+          </div>
         </div>
+        <button class="shot-nav shot-prev" id="shotPrev" type="button" aria-label="上一张截图">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>
+        </button>
+        <button class="shot-nav shot-next" id="shotNext" type="button" aria-label="下一张截图">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+        </button>
       </figure>
       <p class="shot-caption">时间线：按类别归并每日活动，展示活动时长及对应判定结果。</p>
     </div>
