@@ -668,6 +668,46 @@ html.dark .icon-moon {
   color: var(--ink-mute);
 }
 
+/* ---------- 演示视频 ---------- */
+
+.section-video {
+  padding: 0;
+}
+
+.video-frame {
+  margin: 0;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: #000;
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
+
+.video-frame video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #000;
+}
+
+.video-note {
+  margin: 22px 0 0;
+  font-family: var(--serif);
+  font-size: 26px;
+  font-weight: 600;
+  line-height: 1.5;
+  color: var(--ink);
+}
+
+@media (max-width: 839px) {
+  .video-note {
+    font-size: 23px;
+  }
+}
+
 /* ---------- 能力时间线 ---------- */
 
 .section {

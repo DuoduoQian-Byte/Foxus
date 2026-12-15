@@ -58,6 +58,9 @@
       if (el) el.hidden = VIEWS[i] !== key;
     }
 
+    var video = document.getElementById('demoVideo');
+    if (video && key !== 'home' && !video.paused) video.pause();
+
     document.title = TITLES[key];
 
     var links = document.querySelectorAll('[data-view-link]');
