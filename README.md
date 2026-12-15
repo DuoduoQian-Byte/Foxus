@@ -32,7 +32,7 @@ Foxus 是一款适用于 Windows 的本地专注工具。它结合桌面窗口�
 
 前往 [GitHub Releases](https://github.com/DuoduoQian-Byte/Foxus/releases/latest) 下载最新安装包：
 
-`Foxus-Setup-*.exe`
+`Foxus-Setup-0.1.0-f235-b378-ds879-do970.exe`
 
 运行安装包，按照安装向导完成安装并启动 Foxus。
 
