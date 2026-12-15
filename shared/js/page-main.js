@@ -13266,19 +13266,6 @@ function extOverallState(){
   return { status: 'done', pill: '✓ 已连接' };
 }
 
-/** 第 3 步子项里的按浏览器状态列表。 */
-function extStatusListHtml(){
-  return enabledFamilies().map(k => {
-    const s = EXT_STAT.byFamily[k] || { connected: false, running: false, ever: false };
-    const name = EXT_FAMILY_NAME[k] || k;
-    // 与同步条同一顺序：未运行优先，避免关闭的浏览器仍显示「已连接」。
-    if(!s.running) return '<span class="ext-st off">' + name + ' 未运行</span>';
-    if(s.connected) return '<span class="ext-st ok">✓ ' + name + ' 已连接</span>';
-    if(s.ever) return '<span class="ext-st warn">' + name + ' 当前未连接</span>';
-    return '<span class="ext-st bad">' + name + ' 从未连接</span>';
-  }).join('');
-}
-
 function renderGuide(){
   const S = GUIDE_STATE;
   if(!S) return;
@@ -13294,7 +13281,7 @@ function renderGuide(){
   guideSetStep(2, !m ? 'locked' : (g ? 'done' : 'todo'), !m ? '未解锁' : (g ? '✓ 已保存' : '未完成'));
   guideSetSub('sub2_1', !m ? 'locked' : (g ? 'done' : 'todo'));
   // 第 3 步胶囊用总体态（2026-12-14 用户定）：已连接 / 部分未连接 / 未连接 / 浏览器未运行。
-  // 完成度仍按「曾连接」计算；按浏览器的详细状态在子项列表里显示。
+  // 完成度按「曾连接」计算。
   const extSt = extOverallState();
   guideSetStep(3, !g ? 'locked' : extSt.status, !g ? '未解锁' : extSt.pill);
   guideSetSub('sub3_1', !g ? 'locked' : (e ? 'done' : 'todo'));
@@ -13326,9 +13313,6 @@ function paintGuideChrome(){
   const extDirEl = $('extDirPath');
   const extDir = UI_BOOT && UI_BOOT.extensionDir;
   if(extDirEl && extDir) extDirEl.textContent = extDir;
-  // 第 3 步子项：按启用浏览器分别显示连接状态（2026-12-14）。
-  const extListEl = $('extStatusList');
-  if(extListEl) extListEl.innerHTML = extStatusListHtml();
   const gap = guideGapInfo();
   const doneOnce = guideDoneOnce();
   const pill = $('guideGapPill'), txt = $('guideGapText');

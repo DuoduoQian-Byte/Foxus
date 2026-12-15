@@ -225,8 +225,8 @@ const STARTED_AT = Date.now();
 //   修改时间线部分（segment / ai / scheduler / labels / collect）→ do +1；
 //   修改共用文件（server / settings / ai-client / pass-state / backends/win32）→ 两者均 +1。
 // 归属清单见 CLAUDE.md。
-const DESKTOP_BUILD = 'ds878';
-const DAY_BUILD = 'do969';
+const DESKTOP_BUILD = 'ds879';
+const DAY_BUILD = 'do970';
 
 /** 从其他部件的源文件读取版本号。读取失败（打包后无源码）时返回问号，不影响运行。
  *  该函数仅在服务启动时执行一次：修改 content.js 的 BUILD 或 app/main.mjs 的 VERSION 后

@@ -2617,14 +2617,6 @@
 .state-pill.locked{background:var(--input); color:var(--dim2)}
 /* 引导第 3 步：浏览器未运行（2026-12-14）。中性色，不禁用指针。 */
 .step-block.status-off{background:var(--input); border-color:var(--line)}
-/* 第 3 步子项里的按浏览器状态列表 */
-.ext-status-list{display:flex; flex-direction:column; gap:2px; margin:6px 0 2px}
-.ext-status-list:empty{display:none}
-.ext-st{font-size:var(--t-3); line-height:1.5}
-.ext-st.ok{color:var(--ok-text)}
-.ext-st.warn{color:var(--warn-text)}
-.ext-st.bad{color:var(--bad-text)}
-.ext-st.off{color:var(--dim)}
 /* 同步条里按浏览器分色（容器用中性底，见 refreshModeSync） */
 body.v2 .setmode-conn .st-ok{color:var(--ok-text)}
 body.v2 .setmode-conn .st-bad{color:var(--bad-text)}
