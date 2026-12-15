@@ -17,6 +17,8 @@ Foxus 是一款适用于 Windows 的本地专注工具。它结合桌面窗口�
   <a href="assets/screenshots/timeline-week.png"><img src="assets/screenshots/timeline-week.png" alt="Foxus 时间线周视图" width="49%"></a>
 </p>
 
+[🌐 官方网站](https://foxus-lab.netlify.app/)
+
 ## 核心功能
 
 - **桌面活动判定：** 监测非浏览器窗口，结合进程名、窗口标题与屏幕文字识别活动内容。
