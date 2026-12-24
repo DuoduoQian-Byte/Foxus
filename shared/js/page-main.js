@@ -12731,14 +12731,14 @@ function aboutCardHtml(){
   const dateVal = (last && last.ok && last.date) || (man && man.date) || '—';
   const body = '<div class="abt-rows">'
     +   '<div class="abt-row"><span class="abt-key">当前版本</span><span class="abt-val mono">' + esc(cur || '—') + '</span></div>'
-    +   '<div class="abt-row"><span class="abt-key">最新版本</span><span class="abt-val mono' + (hasUpdate ? ' hl' : '') + '">' + esc(latestVal) + '</span></div>'
+    +   '<div class="abt-row' + (hasUpdate ? ' abt-row-new' : '') + '"><span class="abt-key">最新版本</span><span class="abt-val mono' + (hasUpdate ? ' hl' : '') + '">' + esc(latestVal) + '</span></div>'
     +   '<div class="abt-row"><span class="abt-key">发布日期</span><span class="abt-val mono">' + esc(dateVal) + '</span></div>'
     +   '<div class="abt-row"><span class="abt-key">上次检查</span><span class="abt-val">' + esc(fmtUpdateTime(state.lastSuccessAt)) + '</span></div>'
     + '</div>'
     + '<div class="abt-actions">'
     +   '<button type="button" class="' + (hasUpdate ? 'ghost' : 'primary') + '" id="abtCheck"' + (UPDATE_UI.checking ? ' disabled' : '') + '>'
     +     (UPDATE_UI.checking ? '检查中…' : '检查更新') + '</button>'
-    +   (hasUpdate ? '<button type="button" class="primary" id="abtDownload">下载更新</button>' : '')
+    +   (hasUpdate ? '<button type="button" class="primary abt-download" id="abtDownload">下载更新</button>' : '')
     + '</div>'
     + '<div class="abt-notes">'
     +   '<p>每日 12:00 自动执行版本检查，仅通知更新状态，不执行下载或安装。</p>'

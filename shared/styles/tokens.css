@@ -231,6 +231,16 @@
   --alert-btn-bg:rgba(239, 68, 68, .14);
   --alert-btn-border:rgba(248, 113, 113, .45);
   --alert-btn-hover:rgba(239, 68, 68, .22);
+  /* ── 版本更新提醒（2026-12-24）：暖橙红，在蓝绿主色之外的唯一提示色。
+     用于「发现新版本」徽标、侧栏圆点、最新版本行、下载按钮、左下角与右下角提示；
+     深色用亮橙、浅色用深橙，两边都配呼吸灯。浅色模式在 body.light 成对覆盖。 */
+  --upd: #FF9A4D;
+  --upd-solid: #FF8A3D;
+  --upd-on: #1A0D02;
+  --upd-soft: rgba(255, 138, 61, .16);
+  --upd-border: rgba(255, 154, 77, .62);
+  --upd-glow: rgba(255, 138, 61, .55);
+  --upd-glow-soft: rgba(255, 138, 61, .22);
 }
 
 body.light{
@@ -279,6 +289,13 @@ body.light{
   --alert-btn-bg:#FFFFFF;
   --alert-btn-border:#FCA5A5;
   --alert-btn-hover:#FEF2F2;
+  --upd: #C2410C;
+  --upd-solid: #D9480F;
+  --upd-on: #FFFFFF;
+  --upd-soft: rgba(217, 72, 15, .12);
+  --upd-border: rgba(217, 72, 15, .55);
+  --upd-glow: rgba(217, 72, 15, .42);
+  --upd-glow-soft: rgba(217, 72, 15, .16);
   --info:      #2563EB;
   --warn-text: #D97706;
   /* 名单页成功 / 失败文字、告警黄、错误橙、AI 文本（2026-12-10 补）——

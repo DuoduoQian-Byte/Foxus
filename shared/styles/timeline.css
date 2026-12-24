@@ -2764,19 +2764,46 @@ body.v2 .setmode-conn .st-off{color:var(--dim)}
   background:color-mix(in srgb, var(--accent) 8%, var(--panel))}
 
 /* ── 关于 Foxus / 更新检查（F3 / F4，2026-12-14）──────────────────── */
+/* 更新提醒统一使用暖橙红 + 呼吸灯：蓝绿主色之外的唯一提示色，深浅模式都由 tokens 配对。 */
+@keyframes updBreathGlow{
+  0%,100%{box-shadow:0 0 0 1px var(--upd-border), 0 0 10px var(--upd-glow-soft)}
+  50%{box-shadow:0 0 0 2px var(--upd-border), 0 0 26px var(--upd-glow)}
+}
+@keyframes updBreathSolid{
+  0%,100%{box-shadow:0 0 0 0 var(--upd-glow-soft), 0 0 10px var(--upd-glow-soft)}
+  50%{box-shadow:0 0 0 4px var(--upd-glow-soft), 0 0 24px var(--upd-glow)}
+}
+@keyframes updDotPulse{
+  0%,100%{transform:scale(1); opacity:1}
+  50%{transform:scale(1.45); opacity:.55}
+}
+@keyframes updRowBreath{
+  0%,100%{box-shadow:inset 3px 0 0 var(--upd), 0 0 0 rgba(0,0,0,0)}
+  50%{box-shadow:inset 3px 0 0 var(--upd), 0 0 20px var(--upd-glow-soft)}
+}
+@keyframes updToastBreath{
+  0%,100%{box-shadow:var(--shadow-dialog), 0 0 0 0 var(--upd-glow-soft)}
+  50%{box-shadow:var(--shadow-dialog), 0 0 26px var(--upd-glow)}
+}
 .v2ver{cursor:pointer}
 .v2ver-r{display:inline-flex; align-items:center; justify-content:flex-end; gap:6px; flex-wrap:wrap; min-width:0}
-.v2ver-new{display:inline-flex; align-items:center; gap:4px; color:var(--accent);
-  font-size:var(--tf-ver); white-space:nowrap; font-family:var(--font-sans); font-weight:500}
-.v2ver-new i{width:6px; height:6px; border-radius:50%; background:var(--accent); display:inline-block}
+.v2ver-new{display:inline-flex; align-items:center; gap:5px; color:var(--upd);
+  font-size:var(--tf-ver); white-space:nowrap; font-family:var(--font-sans); font-weight:700;
+  padding:2px 8px; border-radius:var(--r-pill); background:var(--upd-soft);
+  border:1px solid var(--upd-border); animation:updBreathGlow 2s ease-in-out infinite}
+.v2ver-new i{width:6px; height:6px; border-radius:50%; background:var(--upd); display:inline-block;
+  animation:updDotPulse 1.6s ease-in-out infinite}
 .v2ver-new[hidden]{display:none}
 .v2ver.dev .v2ver-new{display:none}
 body.v2 .v2subnav button.has-update{position:relative}
-body.v2 .v2subnav button.has-update::after{content:""; position:absolute; right:10px; top:50%;
-  width:6px; height:6px; margin-top:-3px; border-radius:50%; background:var(--accent)}
+body.v2 .v2subnav button.has-update::after{content:""; position:absolute; right:9px; top:50%;
+  width:9px; height:9px; margin-top:-4.5px; border-radius:50%; background:var(--upd);
+  box-shadow:0 0 0 2px var(--upd-soft), 0 0 12px var(--upd-glow);
+  animation:updDotPulse 1.6s ease-in-out infinite}
 body.v2 .abt-status{flex:none; display:inline-flex; align-items:center; padding:3px 10px;
   border-radius:var(--r-pill); font-size:var(--t-3); font-weight:500; white-space:nowrap}
-body.v2 .abt-status.available{background:var(--accent-soft); color:var(--accent)}
+body.v2 .abt-status.available{background:var(--upd-solid); color:var(--upd-on); font-weight:700;
+  padding:4px 12px; border:1px solid var(--upd-border); animation:updBreathSolid 1.8s ease-in-out infinite}
 body.v2 .abt-status.latest{background:var(--ok-soft); color:var(--ok-text)}
 body.v2 .abt-status.error{background:var(--warn-soft); color:var(--warn-text)}
 body.v2 .abt-status.idle, body.v2 .abt-status.checking{background:var(--input); color:var(--dim)}
@@ -2784,28 +2811,44 @@ body.v2 .abt-rows{background:var(--input); border:1px solid var(--line); border-
 body.v2 .abt-row{display:flex; align-items:baseline; justify-content:space-between; gap:24px;
   padding:11px 0; border-bottom:1px solid var(--line); font-size:var(--t-3)}
 body.v2 .abt-row:last-child{border-bottom:0}
+body.v2 .abt-row.abt-row-new{margin:0 -12px; padding:11px 12px; border-radius:8px;
+  border-bottom-color:transparent; background:var(--upd-soft);
+  animation:updRowBreath 2.2s ease-in-out infinite}
+body.v2 .abt-row.abt-row-new .abt-key{color:var(--upd); font-weight:700}
 body.v2 .abt-key{flex:none; color:var(--dim)}
 body.v2 .abt-val{flex:1; min-width:0; text-align:right; color:var(--fg); word-break:break-word}
 body.v2 .abt-val.mono{font-family:var(--font-mono)}
-body.v2 .abt-val.hl{color:var(--accent); font-weight:600}
+body.v2 .abt-val.hl{color:var(--upd); font-weight:700}
 body.v2 .abt-actions{display:flex; align-items:center; gap:10px; flex-wrap:wrap}
 body.v2 .abt-actions .ghost-link{border-color:transparent; background:transparent; color:var(--dim); padding:0 10px}
 body.v2 .abt-actions .ghost-link:hover{background:var(--input); color:var(--fg); border-color:transparent}
+body.v2 .abt-actions button.abt-download{background:var(--upd-solid); color:var(--upd-on);
+  border-color:var(--upd-border); font-weight:700; animation:updBreathSolid 1.8s ease-in-out infinite}
+body.v2 .abt-actions button.abt-download:hover{filter:brightness(1.08)}
 body.v2 .abt-notes{display:flex; flex-direction:column; gap:6px; padding:14px 18px;
   background:var(--input); border:1px solid var(--line); border-radius:var(--r-md)}
 body.v2 .abt-notes p{margin:0; font-size:var(--t-3); color:var(--dim); line-height:1.55}
 
 /* 首次发现新版本的右下角非模态提示（F3） */
 .up-toast{position:fixed; right:24px; bottom:24px; z-index:var(--z-toast); display:flex; align-items:center;
-  gap:12px; padding:11px 12px 11px 15px; background:var(--panel); border:1px solid var(--line-strong);
-  border-radius:var(--r-md); box-shadow:var(--shadow-dialog); color:var(--fg); font-size:var(--t-3)}
+  gap:12px; padding:11px 12px 11px 15px;
+  background:color-mix(in srgb, var(--upd-soft) 55%, var(--panel));
+  border:1px solid var(--upd-border); border-radius:var(--r-md);
+  box-shadow:var(--shadow-dialog), 0 0 18px var(--upd-glow-soft);
+  color:var(--fg); font-size:var(--t-3); animation:updToastBreath 2s ease-in-out infinite}
 .up-toast[hidden]{display:none}
-.up-toast-dot{width:7px; height:7px; border-radius:50%; background:var(--accent); flex:none}
-.up-toast-text{font-weight:500; white-space:nowrap}
-.up-toast-link{padding:4px 10px; border:0; border-radius:6px; background:var(--accent-soft);
-  color:var(--accent); font-size:var(--t-3); font-weight:600; font-family:inherit; cursor:pointer}
+.up-toast-dot{width:9px; height:9px; border-radius:50%; background:var(--upd); flex:none;
+  box-shadow:0 0 10px var(--upd-glow); animation:updDotPulse 1.6s ease-in-out infinite}
+.up-toast-text{font-weight:700; color:var(--upd); white-space:nowrap}
+.up-toast-link{padding:4px 11px; border:0; border-radius:6px; background:var(--upd-solid);
+  color:var(--upd-on); font-size:var(--t-3); font-weight:700; font-family:inherit; cursor:pointer}
 .up-toast-link:hover{filter:brightness(1.08)}
 .up-toast-close{width:24px; height:24px; padding:0; border:0; border-radius:6px; background:transparent;
   color:var(--dim); font-size:var(--t-5); line-height:1; cursor:pointer; display:inline-flex;
   align-items:center; justify-content:center}
 .up-toast-close:hover{background:var(--input); color:var(--fg)}
+@media (prefers-reduced-motion: reduce){
+  .v2ver-new, .v2ver-new i, body.v2 .v2subnav button.has-update::after,
+  body.v2 .abt-status.available, body.v2 .abt-row.abt-row-new,
+  body.v2 .abt-actions button.abt-download, .up-toast, .up-toast-dot{animation:none !important}
+}
