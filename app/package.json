@@ -1,6 +1,6 @@
 {
   "name": "foxus-desktop",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "Foxus 桌面端：认出分心窗口，盖住它，并把四个放行出口接到共用的规则与共享配额上",
   "type": "module",

@@ -55,6 +55,7 @@ import {
   setBrowserLastPush,
   resetBrowserPanelDev,
   ensurePricingModelRules, clearSlotLegacyConfig,
+  pruneExpiredPricingExceptions,
   usageKindsToday
 } from './settings.mjs';
 import { readPass, usePass, mergePass, readPassState, resetPass, passKinds } from './pass-state.mjs';
@@ -225,8 +226,8 @@ const STARTED_AT = Date.now();
 //   修改时间线部分（segment / ai / scheduler / labels / collect）→ do +1；
 //   修改共用文件（server / settings / ai-client / pass-state / backends/win32）→ 两者均 +1。
 // 归属清单见 CLAUDE.md。
-const DESKTOP_BUILD = 'ds879';
-const DAY_BUILD = 'do970';
+const DESKTOP_BUILD = 'ds884';
+const DAY_BUILD = 'do974';
 
 /** 从其他部件的源文件读取版本号。读取失败（打包后无源码）时返回问号，不影响运行。
  *  该函数仅在服务启动时执行一次：修改 content.js 的 BUILD 或 app/main.mjs 的 VERSION 后
@@ -1928,6 +1929,9 @@ function buildDecisionRec(d, writtenAt, detached = 0) {
     // 恒写 0/1，旧扩展与历史行为 0。该字段是没有占位行时的前台证据，
     // 与 detached（占位行证据）并列，见 /api/decisions 的丢弃分支。
     fgSeen: d.fgSeen ? 1 : 0,
+    // 判定当时自动拦截遮罩是否关闭（仅记录模式）。恒写 0/1，由服务端按当前总开关写入；
+    // 运行日志据此显示「拦截·仅记录」/「放行·仅记录」。历史行无该字段，按 action=mask-off 识别。
+    maskOffSeen: getControls().maskOn ? 0 : 1,
   };
   // ── 该段连续前台会话的起点 ──────────
   // 恒写，不允许条件字段。缺失或非法值写 0，表示本次上报未携带会话起点。
@@ -3629,6 +3633,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (req.method === 'GET' && p === '/api/settings') {
+      try { pruneExpiredPricingExceptions(); } catch { /* 清理失败不影响读取 */ }
       return send(res, 200, publicSettings());
     }
 
@@ -3714,6 +3719,10 @@ const server = http.createServer(async (req, res) => {
       const prevCtx = readSettings().userContext;
       const prevSlots = { ...(readSettings().modelSlots || {}) };
       const next = writeSettings(body);
+      // 保存定价后清理已过期的例外日期（历史金额已固化，不受清理影响）。
+      if (body && body.pricing !== undefined) {
+        try { pruneExpiredPricingExceptions(); } catch { /* 清理失败不影响保存 */ }
+      }
       // 目标变化时需推进浏览器设置的 rev：目标本身不存于浏览器设置，
       // 扩展在 rev 未变化时不重新拉取，不推进时仍按旧目标判定。
       // 辅助背景同理：它参与页面判定提示词，不推进 rev 时仍使用旧值。
@@ -4443,6 +4452,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (req.method === 'GET' && p === '/api/usage') {
+      try { pruneExpiredPricingExceptions(); } catch { /* 清理失败不影响读取 */ }
       return sendJson(req, res, 200, readUsage());
     }
 
@@ -5573,6 +5583,10 @@ archiveUsage();
 try {
   if (ensurePricingModelRules()) console.log('  定价规则已迁移到各型号（新模型三项留空）');
 } catch (e) { console.log('  定价规则迁移失败：' + (e && e.message || e)); }
+// 启动时清理已过期的例外日期（历史高峰与金额已固化，清理不影响历史）。
+try {
+  if (pruneExpiredPricingExceptions()) console.log('  已清理过期的定价例外日期');
+} catch (e) { console.log('  例外日期清理失败：' + (e && e.message || e)); }
 
 server.listen(PORT, '127.0.0.1', () => {
   console.log('');

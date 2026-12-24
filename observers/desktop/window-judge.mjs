@@ -655,10 +655,28 @@ function coarseOf(cache, app, s) {
  * 与 identify.mjs 的 normalizeTitle 用途不同：后者用于用户可见的 targetKey，
  * 本函数仅用于缓存键，不可合并。修改本函数即更换键，旧键条目由 readCache 迁移。
  */
-export function windowKey(app, cls, title) {
+export function windowKey(app, cls, title, inst = '') {
   const a = normApp(app);
   const c = String(cls || '').trim();
-  return a + '\u0000' + c + '\u0000' + keyTitle(title);
+  const base = a + '\u0000' + c + '\u0000' + keyTitle(title);
+  // 及时判定窗口（微信内置浏览器，各文章窗口标题恒为「微信」）附加窗口实例段：
+  // 同一键下的不同文章窗口（不同句柄 / 窗口自留指针）必须各自独立缓存、抽样与申诉。
+  return inst ? base + '\u0000' + String(inst) : base;
+}
+
+/** 窗口实例标识：进程号 + 窗口自留指针（GWLP_USERDATA）；句柄失效时退回句柄串。 */
+export function windowInstance(hwnd) {
+  if (!hwnd) return '';
+  const w = windowId(hwnd);
+  if (w) return 'i' + w.pid + ':' + w.ud;
+  return 'h' + hwnd;
+}
+
+/** 取记录的窗口键：及时判定窗口附带实例段，其余窗口与 windowKey 完全一致。 */
+export function windowKeyOf(rec) {
+  if (!rec) return '';
+  const inst = isTimelyWindow(rec) ? windowInstance(rec.hwnd) : '';
+  return windowKey(rec.app, rec.cls, rec.title, inst);
 }
 
 /**
@@ -680,7 +698,7 @@ export function lookupWindows(items = [], opts = {}) {
   const coCache = {};                     // 同一批内同一进程仅计算一次粗层
   for (const it of items) {
     if (neverJudge(it.app, it.cls)) continue;   // 浏览器与微信主窗口，见 neverJudge
-    const k = windowKey(it.app, it.cls, it.title);
+    const k = windowKeyOf(it);
     const raw = cache.fine[k];
     const fine = (raw && !isExpiredFine(raw, s)) ? raw : null;
     let co = null;
@@ -2082,7 +2100,7 @@ export async function judgeByContent(entry = {}) {
     // 否则旧结论不是当前判定口径下的结果。
     const fp = modelTextFingerprint(textForModel);
     const cache = readCache();
-    const key = windowKey(entry.app, entry.cls, entry.title);
+    const key = windowKeyOf(entry);
     const cached = cache.fine[key];
     if (cached && cached.writtenBy === 'sample'
         && cached.cmp && cached.cmpN === fp.n && cached.cmp === fp.h
@@ -2172,7 +2190,7 @@ async function askAbout(entry, text, s, by, imagePath, grab = null) {
     // AI 总账记录：抽样每次判定一个窗口；同时传入抓屏耗时与分段，
     // callModel 的计时仅包含模型调用
     { target: { src: 'desktop', n: 1, app: entry.app, cls: entry.cls, title: entry.title,
-                key: windowKey(entry.app, entry.cls, entry.title) },
+                key: windowKeyOf(entry) },
       grabMs: (grab && grab.ms) || 0,
       innerMs: (grab && grab.innerMs) || 0,
       uiaMs: (grab && grab.uiaMs) || 0,
@@ -2196,7 +2214,7 @@ async function askAbout(entry, text, s, by, imagePath, grab = null) {
   called.call.done({ by, d: list[0].d, c: list[0].c, r: list[0].r });
 
   const cache = readCache();
-  const k = windowKey(entry.app, entry.cls, entry.title);
+  const k = windowKeyOf(entry);
   // 仅写入 d、c 与 r，不写入 cat；day 仅记录写入日期
   const v = {
     d: list[0].d, c: list[0].c, r: list[0].r,

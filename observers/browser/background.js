@@ -357,12 +357,12 @@ function recordUsage({ ok, promptTokens = 0, completionTokens = 0, cacheHitToken
  * 搬家时真丢过一次（b60 那一批调用记录全没了）。
  * 用户当时的原话：「不管 AI API 怎么变，这个记录表一定是要有的，找个稳妥的地方存起来。」
  *
- * 一次往返干两件事：把本地的报上去，服务合并后把**全量**回给我们 ——
- * 所以只要跑一次这里，重装之后历史就回来了。服务没开就算了，本地照常记，下次再报。
+ * 2026-12-24 起 token / 高峰 / 型号由服务端代理记账，扩展只本地记调用次数，
+ * 这里只从服务端拉回各档计数并回本地（不推），供日限额与重装后恢复使用。
+ * 服务没开就算了，本地照常记，下次再拉。
  *
  * 别每记一笔就发一次（一次判定可能连着记好几笔）：5 秒并成一次。
- * 合并规则和服务端一致：逐字段取**最大**（单调）。本地先清空过、或者服务先丢过，
- *   只要另一边还在就能合回来；代价是数字只能涨 —— 对账来说正是想要的。
+ * 合并取最大值（单调），数字只涨。服务端 usage.json 是用量与花费的权威。
  * ================================================================== */
 let usageTimer = null;
 
@@ -372,45 +372,33 @@ function doSyncUsage() {
     chrome.storage.local.get({ [USAGE_KEY]: {} }, async (v) => {
       try {
         await ensureRootBinding(true);
-        // 绑定可能刚清空过本地账（换数据根）：必须清空之后再读，
-        // 不能拿进来时读到的那一份，否则旧根的历史会被推到新根。
+        // 绑定可能刚清空过本地账（换数据根）：必须清空之后再读。
         const fresh = await localGet({ [USAGE_KEY]: {} });
-        const mine = fresh[USAGE_KEY] || {};
-        const back = await passFetch('/api/usage', passJson({ kind: USAGE_KIND, days: mine }));
-        if (!back || back.offline || !back.days) return resolve();   // 服务没开：本地照常
-        const merged = { ...mine };
-        for (const [day, got] of Object.entries(back.days)) {
-          const cur = merged[day] || { calls: 0, failed: 0, promptTokens: 0, completionTokens: 0, cacheHitTokens: 0 };
-          const kinds = { ...(cur.kinds || {}) };
-          // 服务端按档计数也要合并回来。只合顶层时，扩展重装或本地账丢失后
-          // `kinds` 会一直为空，日限额从 0 重新计数，上限失效。
-          const pk = kinds.page || (kinds.page = { calls: 0, failed: 0 });
-          pk.calls = Math.max(pk.calls || 0, Number(got.calls) || 0);
-          pk.failed = Math.max(pk.failed || 0, Number(got.failed) || 0);
-          merged[day] = {
-            calls: Math.max(cur.calls || 0, got.calls || 0),
-            failed: Math.max(cur.failed || 0, got.failed || 0),
-            promptTokens: Math.max(cur.promptTokens || 0, got.promptTokens || 0),
-            completionTokens: Math.max(cur.completionTokens || 0, got.completionTokens || 0),
-            cacheHitTokens: Math.max(cur.cacheHitTokens || 0, got.cacheHitTokens || 0),
-            // 按档计数：服务端不存全部档，这里合上 page / site-kind。
-            kinds,
-          };
-        }
-        // 站点性质分两本拉：`site-kind-ext` 是扩展自己判的（带 token），
-        // `site-kind-srv` 是服务端白名单审核那一路。分开存，报回去时只报扩展这一本 ——
-        // 混进同一个键会被服务端 max 合并，再把服务端的数当成扩展的报回去。
-        for (const [remoteKind, localKey] of [['site-kind-ext', 'site-kind'], ['site-kind-srv', 'site-kind-srv']]) {
-          const kindBack = await passFetch('/api/usage', passJson({ kind: remoteKind, days: {} }));
-          if (!kindBack || kindBack.offline || !kindBack.days) continue;
-          for (const [day, got] of Object.entries(kindBack.days)) {
+        const merged = { ...(fresh[USAGE_KEY] || {}) };
+        // 2026-12-24 起网页调用的 token / 高峰 / 型号由服务端代理记账（usage.json 权威），
+        // 扩展只保留本地调用次数供日限额使用；这里改为**只拉不推**，把服务端各档
+        // 计数并回本地（重装或清本地存储后可从服务端恢复限额计数）。
+        // 三本：page（纯网页判定）、site-kind-ext → 本地 site-kind、
+        // site-kind-srv（服务端白名单审核）。
+        for (const [remoteKind, localKey] of [['page', 'page'], ['site-kind-ext', 'site-kind'], ['site-kind-srv', 'site-kind-srv']]) {
+          const back = await passFetch('/api/usage', passJson({ kind: remoteKind, days: {} }));
+          if (!back || back.offline || !back.days) continue;
+          for (const [day, got] of Object.entries(back.days)) {
             const cur = merged[day] || { calls: 0, failed: 0, promptTokens: 0, completionTokens: 0, cacheHitTokens: 0 };
             const kinds = { ...(cur.kinds || {}) };
-            const sk = kinds[localKey] || (kinds[localKey] = { calls: 0, failed: 0 });
-            sk.calls = Math.max(sk.calls || 0, Number(got.calls) || 0);
-            sk.failed = Math.max(sk.failed || 0, Number(got.failed) || 0);
+            const k = kinds[localKey] || (kinds[localKey] = { calls: 0, failed: 0 });
+            for (const f of ['calls', 'failed', 'promptTokens', 'completionTokens', 'cacheHitTokens']) {
+              k[f] = Math.max(Number(k[f]) || 0, Number(got[f]) || 0);
+            }
             merged[day] = { ...cur, kinds };
           }
+        }
+        // 顶层 calls 供面板成绩单（本地记录的合并值）；重装后按已并回的各档恢复。
+        for (const [day, cur] of Object.entries(merged)) {
+          const kinds = cur.kinds || {};
+          const sum = ['page', 'site-kind', 'site-kind-srv']
+            .reduce((a, x) => a + (Number((kinds[x] || {}).calls) || 0), 0);
+          cur.calls = Math.max(Number(cur.calls) || 0, sum);
         }
         const days = Object.keys(merged).sort();
         while (days.length > USAGE_KEEP_DAYS) delete merged[days.shift()];
@@ -755,7 +743,8 @@ async function callModel(s, messages, maxTokens = 2048, kind = 'page', page = nu
     fetch(PROXY_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ body: bodyObj, timeoutMs: TIMEOUT_MS }),
+      // kind 交给代理记入对应档位（page / site-kind-ext）。
+      body: JSON.stringify({ body: bodyObj, timeoutMs: TIMEOUT_MS, kind }),
       signal: controller.signal,
     });
 
@@ -1141,7 +1130,7 @@ confidence：
 0~0.59：信息不足，此结论不确定
 0.6~0.79：此结论通常成立
 0.8~1：这个结论很少会被推翻
-低于 0.6 会被当作 unknown 处理；0.8 以上才会被当成"可以照着它整站执行"的依据。`;
+低于 0.6 会被当作 unknown 处理；0.6 以上才会被当成"可以照着它整站执行"的依据。`;
 
 /**
  * 名单查询搬到 `site-kind.js`（第 1 步）。

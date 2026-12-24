@@ -17,11 +17,17 @@
 //
 //  密钥仅从本机设置文件读取，不写入日志，不回传调用方。
 //  仅监听 127.0.0.1；不提供其他路径，不接受调用方指定上游地址。
+//
+//  用量记账（2026-12-24 起）：代理是网页调用的服务端唯一记账点。
+//  上游返回后按响应 usage、实际型号、请求开始时刻写入 usage.json
+//  （含高峰量与按型号分桶），扩展侧不再上报 token 与型号；
+//  调用方断开或迟到时上游已产生的费用同样记录。
 // ============================================================================
 
 import http from 'node:http';
 import fs from 'node:fs';
 import { dataPath } from './paths.mjs';
+import { recordUsage } from './settings.mjs';
 
 const SETTINGS_FILE = dataPath('shared/browser-settings.json');
 const PORT = 8091;
@@ -88,6 +94,45 @@ function readBody(req) {
   });
 }
 
+function pickText(content) {
+  if (typeof content === 'string') return content;
+  if (Array.isArray(content)) return content.map(c => (c && c.text) || '').join('');
+  return '';
+}
+
+/**
+ * 按上游响应写入用量账。只记录实际发生的上游请求：
+ * 成功判据与扩展一致（HTTP 2xx 且回答非空）；非 2xx 或空回答记失败。
+ * kind：网页内容判定为 page，扩展站点性质判定为 site-kind-ext。
+ */
+function recordUpstream(kind, status, text, cfg, t0) {
+  let j = null;
+  try { j = JSON.parse(text); } catch { /* 非 JSON 按失败记录 */ }
+  const u = (j && j.usage) || {};
+  const hit = Number(u.prompt_cache_hit_tokens)
+    || Number(u.prompt_tokens_details && u.prompt_tokens_details.cached_tokens) || 0;
+  let ok = status >= 200 && status < 300 && !!j;
+  if (ok) {
+    const choice = (j.choices && j.choices[0]) || {};
+    const msg = choice.message || {};
+    const answer = pickText(msg.content);
+    const thinking = String(msg.reasoning_content || '');
+    if (!answer.trim() && !thinking.trim()) ok = false;
+  }
+  try {
+    recordUsage({
+      ok,
+      kind,
+      promptTokens: Number(u.prompt_tokens) || 0,
+      completionTokens: Number(u.completion_tokens) || 0,
+      cacheHitTokens: hit,
+      modelKey: String(cfg.model || '') + '|' + String(cfg.baseUrl || ''),
+      ts: t0,
+      browserSrv: true,
+    });
+  } catch { /* 记账失败不影响转发 */ }
+}
+
 const server = http.createServer(async (req, res) => {
   if (req.method === 'GET' && req.url === '/health') return sendJson(res, 200, { ok: true });
 
@@ -124,6 +169,12 @@ const server = http.createServer(async (req, res) => {
   // model 一律使用服务端配置：扩展侧配置仅用于显示，不决定实际调用的模型。
   const outBody = { ...payload, model: cfg.model || payload.model };
 
+  // 记账档位由调用方声明：页面判定为 page，站点性质判定为 site-kind-ext
+  //（与服务端白名单审核的 site-kind-srv 分开）。
+  const callerKind = String(parsed.body.kind || '');
+  const usageKind = callerKind === 'site-kind' ? 'site-kind-ext' : 'page';
+  const t0 = Date.now();
+
   try {
     const up = await fetch(cfg.baseUrl + '/chat/completions', {
       method: 'POST',
@@ -135,6 +186,8 @@ const server = http.createServer(async (req, res) => {
       signal: ctl.signal,
     });
     const text = await up.text();
+    // 上游已回应即产生费用：先记账，再做调用方断开检查。
+    recordUpstream(usageKind, up.status, text, cfg, t0);
     if (clientGone) return;
     let isJson = false;
     try { JSON.parse(text); isJson = true; } catch { /* 按原文返回 */ }

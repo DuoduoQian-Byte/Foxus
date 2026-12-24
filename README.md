@@ -18,8 +18,6 @@ Foxus 是一款适用于 Windows 的本地专注工具。它结合桌面窗口�
 - **费用：** 免费开源，模型 API 调用费用由用户自行承担
 - **数据存储：** 本机
 
-
-
 ## 核心功能
 
 - **桌面活动判定：** 监测非浏览器窗口，结合进程名、窗口标题与屏幕文字识别活动内容。
@@ -34,7 +32,7 @@ Foxus 是一款适用于 Windows 的本地专注工具。它结合桌面窗口�
 
 前往 [GitHub Releases](https://github.com/DuoduoQian-Byte/Foxus/releases/latest) 下载最新安装包：
 
-`Foxus-Setup-0.1.0-f235-b378-ds879-do970.exe`
+`Foxus-Setup-0.1.1-f236-b382-ds884-do974.exe`
 
 运行安装包，按照安装向导完成安装并启动 Foxus。
 

@@ -917,18 +917,38 @@ function withUsageLock(fn){
 }
 
 export function recordUsage({ ok, promptTokens = 0, completionTokens = 0,
-                              cacheHitTokens = 0, note = '', kind = 'block' }) {
+                              cacheHitTokens = 0, note = '', kind = 'block',
+                              modelKey = '', ts = 0, browserSrv = false }) {
   return withUsageLock(() => recordUsageRaw({ ok, promptTokens, completionTokens,
-                                              cacheHitTokens, note, kind }));
+                                              cacheHitTokens, note, kind,
+                                              modelKey, ts, browserSrv }));
 }
 
 function recordUsageRaw({ ok, promptTokens = 0, completionTokens = 0,
-                          cacheHitTokens = 0, note = '', kind = 'block' }) {
+                          cacheHitTokens = 0, note = '', kind = 'block',
+                          modelKey = '', ts = 0, browserSrv = false }) {
   const u = readJson(USAGE_FILE, { days: {} });
   if (!u.days) u.days = {};
   // 按调用发生的日期记账：重判历史日时，调用与费用都记在今天。
-  const k = today();
+  // ts 用于指定调用发生时刻（网页代理按请求开始时刻记高峰）。
+  const when = Number(ts) || Date.now();
+  const wd = new Date(when);
+  const k = `${wd.getFullYear()}-${String(wd.getMonth() + 1).padStart(2, '0')}-${String(wd.getDate()).padStart(2, '0')}`;
   const d = u.days[k] || { calls: 0, failed: 0, promptTokens: 0, completionTokens: 0, lastNote: '' };
+  // 首次由服务端代理记网页调用时，把当天旧扩展写入的 page 账（含站点性质的合并总数）
+  // 换算为纯网页判定：扣除 site-kind-ext / site-kind 的数值后再标记 browserSrv。
+  if (browserSrv && !d.browserSrv) {
+    const pg = d.kinds && d.kinds.page;
+    if (pg) {
+      const ext = d.kinds[d.siteKindSplit ? 'site-kind-ext' : 'site-kind'] || {};
+      for (const f of ['calls', 'failed', 'promptTokens', 'completionTokens',
+                       'cacheHitTokens', 'peakPromptTokens', 'peakCompletionTokens',
+                       'peakCacheHitTokens']) {
+        if (ext[f]) pg[f] = Math.max(0, (pg[f] || 0) - ext[f]);
+      }
+    }
+    d.browserSrv = 1;
+  }
   // calls 只计成功调用，失败只进 failed；与扩展侧口径一致，便于直接相加对比。
   if (ok) d.calls += 1;
   if (!ok) d.failed += 1;
@@ -948,14 +968,43 @@ function recordUsageRaw({ ok, promptTokens = 0, completionTokens = 0,
   // ② 落在高峰时段的那部分量。
   // 只新增字段：历史天没有这两项，计费时按「未命中 + 空闲」处理。
   const hit = Math.min(Math.max(0, Number(cacheHitTokens) || 0), promptTokens);
-  // 高峰规则按调用所属型号取；型号无单独规则时退回全局规则。
-  const peak = promptTokens > 0 && isPeakAt(Date.now(), modelPricingOfKind(kind) || pricingOf());
-  for (const x of [d, kk]) {
+  // 高峰规则按调用所属型号取；显式给出型号时按该型号规则（网页代理记账），
+  // 否则按用途所属槽位的当前型号，缺失时退回全局规则。
+  const rule = modelKey ? modelPricingByKey(modelKey) : modelPricingOfKind(kind);
+  const effPricing = rule || pricingOf();
+  const peak = promptTokens > 0 && isPeakAt(when, effPricing);
+  const add = (x) => {
     if (hit) x.cacheHitTokens = (x.cacheHitTokens || 0) + hit;
     if (peak) {
       x.peakPromptTokens = (x.peakPromptTokens || 0) + promptTokens;
       x.peakCompletionTokens = (x.peakCompletionTokens || 0) + completionTokens;
+      // 高峰调用中命中缓存的输入 token：高峰与平峰调用的命中率可能不同，
+      // 只存高峰总量再按比例分摊会与账单产生偏差，此处按调用精确累计。
+      if (hit) x.peakCacheHitTokens = (x.peakCacheHitTokens || 0) + hit;
     }
+  };
+  for (const x of [d, kk]) add(x);
+  // 调用时固化金额（2026-12-24 用户定）：按本次调用当时的单价算出花费并存入 cost。
+  // 之后改价或清理过期例外日期都不再重算历史，只有新调用按新单价累计。
+  const missTokens = Math.max(0, promptTokens - hit);
+  const callCost = peak
+    ? (hit * effPricing.hitPeak + missTokens * effPricing.missPeak
+       + completionTokens * effPricing.outPeak) / 1e6
+    : (hit * effPricing.hitOff + missTokens * effPricing.missOff
+       + completionTokens * effPricing.outOff) / 1e6;
+  kk.cost = (typeof kk.cost === 'number' ? kk.cost : 0) + callCost;
+  // 按型号分桶：网页调用在响应时刻记下实际型号，历史日期按当时型号计价；
+  // 同一天切换型号也不会被当前槽位型号覆盖。
+  if (modelKey) {
+    kk.models = kk.models || {};
+    const mm = kk.models[modelKey] || (kk.models[modelKey] =
+      { calls: 0, failed: 0, promptTokens: 0, completionTokens: 0 });
+    if (ok) mm.calls += 1;
+    if (!ok) mm.failed += 1;
+    mm.promptTokens += promptTokens;
+    mm.completionTokens += completionTokens;
+    add(mm);
+    mm.cost = (typeof mm.cost === 'number' ? mm.cost : 0) + callCost;
   }
   u.days[k] = d;
   writeJson(USAGE_FILE, u);
@@ -986,7 +1035,7 @@ export function usageKindsToday() {
 const USAGE_VISION_KINDS = new Set(['vision', 'apx-img']);
 const USAGE_DAY_KINDS = new Set(['block', 'window-name', 'block-name', 'activity-name',
   'v1-rerun', 'v2-rerun']);
-const USAGE_BROWSER_KINDS = new Set(['page', 'site-kind', 'tool-site']);
+const USAGE_BROWSER_KINDS = new Set(['page', 'site-kind', 'site-kind-ext', 'tool-site']);
 const usageSlotOf = kind => USAGE_VISION_KINDS.has(kind) ? 'judge'
   : USAGE_DAY_KINDS.has(kind) ? 'summarizer'
   : USAGE_BROWSER_KINDS.has(kind) ? 'browser' : 'desktop';
@@ -1023,15 +1072,20 @@ function modelPricingOfKind(kind){
   return (mp && mp.peakRule !== undefined) ? mp : null;
 }
 
-export function readUsage() {
-  const u = readJson(USAGE_FILE, { days: {} });
-  const s = readSettings();
-  const P = pricingOf(s);
+/** 按型号键（name|url）取计价规则；无条目返回 null。 */
+function modelPricingByKey(modelKey){
+  const P = pricingOf();
+  const mp = (P.models || {})[modelKey];
+  return (mp && mp.peakRule !== undefined) ? mp : null;
+}
 
-  // ── 按型号取价 ──────────────────────────────────────────────────
+const USAGE_COST_FIELDS = ['calls', 'failed', 'promptTokens', 'completionTokens',
+  'cacheHitTokens', 'peakPromptTokens', 'peakCompletionTokens', 'peakCacheHitTokens'];
+
+/** 用量计价辅助：按型号价 / 槽位价计算 token 费用（readUsage 与历史冻结共用）。 */
+function buildUsageCostHelpers(s, P) {
   // 判定链路使用四个槽位：Day=summarizer、Desktop=desktop、Browser=browser、读图=judge。
   // 先把用途映射到槽位，再取该型号的单列价；没有则退回 text / vision 旧价。
-  // 仅当存在型号价时才读取浏览器设置（文件较大）。
   const hasModelPrices = Object.keys(P.models || {}).length > 0;
   const bset = hasModelPrices ? (readBrowserSettings().settings || {}) : {};
   const slotModels = slotModelsOf(s, bset);
@@ -1043,6 +1097,160 @@ export function readUsage() {
     if (mp) return mp;
     return USAGE_VISION_KINDS.has(kind) ? P.vision : P.text;
   };
+  const priceOfModel = (mk, kind) => {
+    const mp = (P.models || {})[mk];
+    if (mp) return mp;
+    // 地址归一后仍匹配不到时退回该用途当前型号的价。
+    return priceOfKind(kind);
+  };
+  // 单档费用：输入命中 / 未命中 / 输出三段，分别按空闲价与高峰价计算。
+  // 历史调用没有 cacheHitTokens / peak* 字段，按「未命中 + 空闲」计算。
+  const costOf = (x, p) => {
+    const prompt = x.promptTokens || 0;
+    const comp   = x.completionTokens || 0;
+    const hit    = Math.min(x.cacheHitTokens || 0, prompt);
+    const miss   = prompt - hit;
+    const peakC  = Math.min(x.peakCompletionTokens || 0, comp);
+    const peakPro = Math.min(prompt, Math.max(0, x.peakPromptTokens || 0));
+    let hitP, missP;
+    if (x.peakCacheHitTokens !== undefined && Number.isFinite(Number(x.peakCacheHitTokens))) {
+      // 精确口径：高峰调用内实际命中的 token 已知，未命中部分按差额计算。
+      hitP = Math.min(hit, Math.max(0, Number(x.peakCacheHitTokens) || 0));
+      missP = Math.min(miss, Math.max(0, peakPro - hitP));
+    } else {
+      // 历史数据没有命中拆分：按高峰输入占比等比切分。
+      const ratio = prompt ? peakPro / prompt : 0;
+      hitP = hit * ratio;
+      missP = miss * ratio;
+    }
+    const hitO = hit - hitP, missO = miss - missP;
+    const outP = peakC,         outO = comp - peakC;
+    return (hitO * p.hitOff + hitP * p.hitPeak
+          + missO * p.missOff + missP * p.missPeak
+          + outO * p.outOff + outP * p.outPeak) / 1e6;
+  };
+  // 有按型号分桶时逐桶计价；聚合值与分桶之和的差额（如混合了旧记录或
+  // 服务端其他来源）按当前槽位价补算，避免重复或遗漏。
+  const costOfWithModels = (x, kind) => {
+    const ms = x && x.models;
+    const keys = ms && typeof ms === 'object' ? Object.keys(ms) : [];
+    if (!keys.length) return costOf(x || {}, priceOfKind(kind));
+    const used = {};
+    let c = 0;
+    for (const mk of keys) {
+      const mv = ms[mk] || {};
+      c += costOf(mv, priceOfModel(mk, kind));
+      for (const f of USAGE_COST_FIELDS) used[f] = (used[f] || 0) + (Number(mv[f]) || 0);
+    }
+    const rest = {};
+    for (const f of USAGE_COST_FIELDS) {
+      // 原对象没有 peakCacheHitTokens 时不在差额对象里补 0，保留「按占比」旧口径。
+      if (x[f] === undefined && !used[f]) continue;
+      rest[f] = Math.max(0, (Number(x[f]) || 0) - (used[f] || 0));
+    }
+    return c + costOf(rest, priceOfKind(kind));
+  };
+  return { priceOfKind, priceOfModel, costOf, costOfWithModels };
+}
+
+/**
+ * 一次性冻结历史金额：按当前定价把 usage.json 中每个档位（及型号桶）的
+ * 花费写入 cost 字段。完成后改价与清理例外日期不再影响这些历史金额。
+ * 已写入的 cost 会被覆盖（执行前请备份 usage.json）。
+ */
+export function freezeUsageCosts() {
+  return withUsageLock(() => {
+    const u = readJson(USAGE_FILE, { days: {} });
+    const s = readSettings();
+    const P = pricingOf(s);
+    const H = buildUsageCostHelpers(s, P);
+    for (const d of Object.values(u.days || {})) {
+      for (const [kind, v] of Object.entries((d && d.kinds) || {})) {
+        if (!v || typeof v !== 'object') continue;
+        const ms = v.models;
+        if (ms && typeof ms === 'object' && Object.keys(ms).length) {
+          const used = {};
+          let sum = 0;
+          for (const [mk, mv] of Object.entries(ms)) {
+            if (!mv || typeof mv !== 'object') continue;
+            const c = H.costOf(mv, H.priceOfModel(mk, kind));
+            mv.cost = c;
+            sum += c;
+            for (const f of USAGE_COST_FIELDS) used[f] = (used[f] || 0) + (Number(mv[f]) || 0);
+          }
+          const rest = {};
+          for (const f of USAGE_COST_FIELDS) {
+            if (v[f] === undefined && !used[f]) continue;
+            rest[f] = Math.max(0, (Number(v[f]) || 0) - (used[f] || 0));
+          }
+          v.cost = sum + H.costOf(rest, H.priceOfKind(kind));
+        } else {
+          v.cost = H.costOf(v, H.priceOfKind(kind));
+        }
+      }
+      // 旧口径的网页账（page 含站点性质的合并总数）：readUsage 按差额拆分并计价，
+      // 为保证冻结前后金额完全一致，这里按同一差额口径算出纯网页 cost 再加回差额。
+      if (!d.browserSrv && d.kinds && d.kinds.page) {
+        const ext = d.kinds[d.siteKindSplit ? 'site-kind-ext' : 'site-kind'] || {};
+        const pure = {};
+        for (const f of USAGE_COST_FIELDS) {
+          const all = (d.kinds.page[f] || 0), sub = ext[f] || 0;
+          pure[f] = Math.max(0, all - Math.min(all, sub));
+        }
+        d.kinds.page.cost = H.costOf(pure, H.priceOfKind('page'))
+          + (typeof ext.cost === 'number' ? ext.cost : 0);
+      }
+      // 旧数据的合并展示行（窗口命名 = window-name + v1-rerun，块命名 = block-name +
+      // v2-rerun）原本按合并后的高峰占比计价；为保证冻结前后金额完全一致，
+      // 无型号分桶时按合并口径计算并记在首档上，另一档记 0。
+      for (const [a, b] of [['window-name', 'v1-rerun'], ['block-name', 'v2-rerun']]) {
+        const ka = d.kinds && d.kinds[a], kb = d.kinds && d.kinds[b];
+        if (!ka || !kb) continue;
+        if ((ka.models && Object.keys(ka.models).length) || (kb.models && Object.keys(kb.models).length)) continue;
+        const merged = {};
+        for (const f of USAGE_COST_FIELDS) {
+          if (ka[f] === undefined && kb[f] === undefined) continue;
+          merged[f] = (Number(ka[f]) || 0) + (Number(kb[f]) || 0);
+        }
+        ka.cost = H.costOf(merged, H.priceOfKind(a));
+        kb.cost = 0;
+      }
+    }
+    writeJson(USAGE_FILE, u);
+    return true;
+  });
+}
+
+/**
+ * 清理已过期的例外日期（to < 今天）；to 为今天的仍保留，明天才删。
+ * 过期条目不再影响任何未来调用的高峰判断；历史高峰量已按调用记录、
+ * 历史金额已固化在 cost 字段，删除不影响已记录开销。
+ */
+export function pruneExpiredPricingExceptions(todayStr) {
+  const s = readSettings();
+  const p = s.pricing;
+  if (!p || typeof p !== 'object') return false;
+  const now = new Date();
+  const today = todayStr || `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  let changed = false;
+  const prune = (obj) => {
+    if (!obj || typeof obj !== 'object' || !Array.isArray(obj.exceptions)) return;
+    const kept = obj.exceptions.filter(e => e && typeof e === 'object'
+      && typeof e.to === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(e.to) && e.to >= today);
+    if (kept.length !== obj.exceptions.length) { obj.exceptions = kept; changed = true; }
+  };
+  prune(p);
+  for (const m of Object.values(p.models || {})) prune(m);
+  if (changed) writeSettings({ pricing: p });
+  return changed;
+}
+
+export function readUsage() {
+  const u = readJson(USAGE_FILE, { days: {} });
+  const s = readSettings();
+  const P = pricingOf(s);
+  const H = buildUsageCostHelpers(s, P);
+  const { priceOfKind, costOfWithModels } = H;
   // 界面「当前单价」按用途取价：用途 → 槽位型号 → 型号价，缺失时退回 text/vision。
   const kindPrices = {
     block: priceOfKind('block'), windowName: priceOfKind('window-name'),
@@ -1053,23 +1261,6 @@ export function readUsage() {
     appealT: priceOfKind('appeal'), apxImg: priceOfKind('apx-img'),
     page: priceOfKind('page'), siteKind: priceOfKind('site-kind'),
     toolSite: priceOfKind('tool-site'),
-  };
-
-  // 单档费用：输入命中 / 未命中 / 输出三段，分别按空闲价与高峰价计算。
-  // 历史调用没有 cacheHitTokens / peak* 字段，按「未命中 + 空闲」计算。
-  const costOf = (x, p) => {
-    const prompt = x.promptTokens || 0;
-    const comp   = x.completionTokens || 0;
-    const hit    = Math.min(x.cacheHitTokens || 0, prompt);
-    const miss   = prompt - hit;
-    const peakC  = Math.min(x.peakCompletionTokens || 0, comp);
-    const ratio  = prompt ? Math.min(1, (x.peakPromptTokens || 0) / prompt) : 0;
-    const hitP = hit * ratio,   hitO = hit - hitP;
-    const missP = miss * ratio, missO = miss - missP;
-    const outP = peakC,         outO = comp - peakC;
-    return (hitO * p.hitOff + hitP * p.hitPeak
-          + missO * p.missOff + missP * p.missPeak
-          + outO * p.outOff + outP * p.outPeak) / 1e6;
   };
 
   const days = Object.entries(u.days || {})
@@ -1086,7 +1277,10 @@ export function readUsage() {
           cacheHitTokens: v.cacheHitTokens || 0,
           peakPromptTokens: v.peakPromptTokens || 0,
           peakCompletionTokens: v.peakCompletionTokens || 0,
-          cost: costOf(v, priceOfKind(kind)),
+          peakCacheHitTokens: v.peakCacheHitTokens || 0,
+          // 金额固化：有 cost 直接使用（改价不重算历史）；无 cost 的旧数据按当前价计算。
+          cost: (typeof v.cost === 'number' && Number.isFinite(v.cost))
+            ? v.cost : costOfWithModels(v, kind),
         };
       };
       // 四档：block 判时间块 / window 标题判定 / sample 抽样（有文字）/ vision 抽样（读图）。
@@ -1117,6 +1311,15 @@ export function readUsage() {
         for (const key of keys) {
           for (const [f, v] of Object.entries(k[key] || {})) {
             if (typeof v === 'number') o[f] = (o[f] || 0) + v;
+            else if (f === 'models' && v && typeof v === 'object') {
+              o.models = o.models || {};
+              for (const [mk, mv] of Object.entries(v)) {
+                const dst = o.models[mk] || (o.models[mk] = {});
+                for (const [mf, mn] of Object.entries(mv || {})) {
+                  if (typeof mn === 'number') dst[mf] = (dst[mf] || 0) + mn;
+                }
+              }
+            }
           }
         }
         return o;
@@ -1136,15 +1339,28 @@ export function readUsage() {
       //   site-kind-ext：扩展自行判定（新格式含 token）
       // 新格式使用 siteKindSplit，page 中重复计入的部分按 ext 扣除；
       // 旧格式使用 site-kind 扣除。旧格式 token 无法拆分，行级归因自新格式起才准确。
+      // browserSrv（2026-12-24 起）：网页调用由服务端代理分档记账，
+      // page 与 site-kind-ext 各自独立、不再含重复计入；旧数据仍按差额拆分。
+      const serverBrowser = !!d.browserSrv;
       const siteExt = d.siteKindSplit ? (k['site-kind-ext'] || {}) : (k['site-kind'] || {});
       const pageRaw = {};
-      for (const f of ['calls', 'failed', 'promptTokens', 'completionTokens',
-                       'cacheHitTokens', 'peakPromptTokens', 'peakCompletionTokens']) {
-        const all = (k.page || {})[f] || 0;
-        pageRaw[f] = Math.max(0, all - Math.min(all, siteExt[f] || 0));
+      if (!serverBrowser) {
+        for (const f of ['calls', 'failed', 'promptTokens', 'completionTokens',
+                         'cacheHitTokens', 'peakPromptTokens', 'peakCompletionTokens',
+                         'peakCacheHitTokens']) {
+          const all = (k.page || {})[f] || 0;
+          pageRaw[f] = Math.max(0, all - Math.min(all, siteExt[f] || 0));
+        }
+        // 金额同样按差额拆出纯网页部分（固化的 cost 可直接相减）；
+        // 没有站点性质明细时页面金额原样保留。
+        if (typeof (k.page || {}).cost === 'number') {
+          pageRaw.cost = typeof (siteExt || {}).cost === 'number'
+            ? Math.max(0, k.page.cost - siteExt.cost)
+            : k.page.cost;
+        }
       }
-      const page = pack(pageRaw, 'page');
-      const siteKind = pack(d.siteKindSplit
+      const page = pack(serverBrowser ? (k.page || {}) : pageRaw, 'page');
+      const siteKind = pack((serverBrowser || d.siteKindSplit)
         ? sumKind('site', 'site-kind', 'site-kind-srv', 'site-kind-ext')
         : sumKind('site', 'site-kind', 'site-kind-srv'), 'site-kind');
       // 开发调试档（proto-*）已删除；历史键不再归入任何行。
@@ -1229,6 +1445,9 @@ export function mergeUsage(kind, days) {
   for (const [day, inc] of Object.entries(days || {})) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !inc || typeof inc !== 'object') continue;
     const d = u.days[day] || (u.days[day] = { calls: 0, failed: 0, promptTokens: 0, completionTokens: 0, lastNote: '' });
+    // 该日网页调用已由服务端代理记账：旧版扩展推上来的 page / site-kind 数据不再合并，
+    // 避免与代理账目重复计数。
+    if (d.browserSrv && (kind === 'page' || kind === 'site-kind-ext')) continue;
     d.kinds = d.kinds || {};
     const cur = d.kinds[kind] || (d.kinds[kind] = { calls: 0, failed: 0, promptTokens: 0, completionTokens: 0 });
     const before = { calls: cur.calls || 0, failed: cur.failed || 0 };

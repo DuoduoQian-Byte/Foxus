@@ -26,7 +26,7 @@
   // 版本标记，显示在面板标题上，用于确认浏览器内运行的是否为最新代码。
   // 重载扩展不会重新注入已打开的标签页：须重载扩展并刷新网页。
   // 修改本文件时同步更新该编号。
-  const BUILD = 'b378';
+  const BUILD = 'b382';
   const STATE_TIMEOUT = 8000;
   // 各阶段上限：阶段不同，合理耗时不同。
   //   · 存储读取：本地 chrome.storage，正常低于 100 ms；卡住就按默认值继续。
@@ -3369,9 +3369,6 @@
       return '规则：申诉已通过，有效期至 ' + (Number(v.until) > 0 ? fmtMD(v.until) : '—');
     }
     if (rule && rule.ruleId === 'site-tool') return '规则：工具站';
-    if (rule && rule.ruleId === 'site-live') {
-      return '规则：实时流（' + (v.liveText || '直播内容') + '）';
-    }
     const sf = siteFreeOf(v);
     if (sf) {
       const scope = scopeWord(sf.scope);
@@ -4184,11 +4181,11 @@
   /* ==================================================================
    * 规则引擎
    *
-   * 按顺序跑，第一条命中的说了算。顺序不能乱 ——
-   * 白名单必须排在直播前面：用户明确说要放行的站点，哪怕是直播间也不该拦。
+   * 按顺序跑，第一条命中的说了算。顺序不能乱。
+   * （直播 / 实时流规则已于 2026-12-16 关闭。）
    *
    * 分成两段：
-   *   前置规则 —— 不用看内容就能定（专注模式、黑白名单、直播）。
+   *   前置规则 —— 不用看内容就能定（专注模式、黑白名单、工具站、站点类别）。
    *              命中拦截就直接封，连爬都不爬。
    *   后置规则 —— 得先看过内容才知道（有没有可用内容、是不是单条内容）。
    *
@@ -4313,21 +4310,6 @@
       if (a === 172 && b >= 16 && b <= 31) return true; // 172.16.0.0/12
     }
     return false;
-  }
-
-  /**
-   * 实时流的判据。
-   * 最通用的一条是 video.duration === Infinity —— 在浏览器里，
-   * 直播流的时长就是"无穷大"，这是它和点播视频的本质区别，跨站有效。
-   * 域名和地址形态只是辅助，因为直播站远不止 B站一家。
-   */
-  function liveEvidence() {
-    for (const v of collectMedia('video')) {
-      if (v.duration === Infinity) return '页面视频是实时流';
-    }
-    if (location.hostname === 'live.bilibili.com') return 'B站直播间';
-    if (/^\/(live|room|stream)\b/i.test(pagePath())) return '地址形态像直播';
-    return '';
   }
 
   /** 有内容可判吗？连标题、标签、正文、简介全空，AI 也没东西可判，拦了就是瞎拦。 */
@@ -4481,14 +4463,7 @@
       };
     }
 
-    // 3. 直播 / 实时流 → 拦截
-    const live = liveEvidence();
-    if (live) {
-      return { decision: 'block', rule: `实时流：${live}`, liveText: live,
-               bt: pageBt({ live: true }) };
-    }
-
-    // 7.5 站点性质（位于直播与免判之间）：
+    // 7.5 站点性质（位于工具站与站点免判之间）：
     //     第一次见到这个域名就先判一次，**首页也一样要判**：否则首页会走
     //     "首页 / 无主题信息流"分支，站点性质始终不判（网易云音乐首页即如此）。
     //     这里只返回一个标记，真正发请求在 run() 里（要异步、要重跑一遍规则）。
@@ -4497,10 +4472,9 @@
     // 2.7 站点类别免判（第 3 步·之二）：办公 / 学习、生活 / 政务 / 金融类站点，
     //     在**首页 / 默认入口**上直接放行 —— 不抓正文、不调 AI。和其它免判一样，命中就到此为止。
     //     只免首页这一屏：内容页仍然逐页判（判错一次是永久漏拦，这条路先走保守的）。
-    //     排在直播之后：直播拦截是一条"强信号"，不该被站点类别盖过去。
     const free = siteKindFreeEntry();
     if (free && (free.follow || isHomepageUrl())) {
-      // follow = 把握 ≥0.8（或用户自己标的）→ 照 AI 给的范围免（整站 / 入口 / 指定路径）；
+      // follow = 把握 ≥0.6（或用户自己标的）→ 照 AI 给的范围免（整站 / 入口 / 指定路径）；
       // 不然只免首页这一屏。
       return {
         decision: 'allow',
@@ -5003,11 +4977,12 @@
    *
    * `follow` = 要不要**照 AI 给的作用范围**免：
    *   · 用户自己标的（`by:'user'`）→ 是；
-   *   · 把握 ≥ 0.8（"这个结论很少会被推翻"那一档）→ 是；
-   *   · 把握不够 → 否，只免"首页 / 无正文"那一档（保守，见调用处）。
+   *   · 把握 ≥ 0.6（站点判定的最低有效把握档）→ 是；
+   *   · 把握不够（低于 0.6 的条目已按 mixed 处理，正常不会进入这里）→ 否，
+   *     只免"首页 / 无正文"那一档（保守，见调用处）。
    *
-   * 判错一次是**永久漏拦**，比误拦更难被发现（没人会申诉一个没被拦的页面），
-   *   所以 0.8 以下不给整站。
+   * 阈值与 background.js 的 SITE_CONF_FLOOR（0.6）一致；
+   *   旧门槛 0.8 会把功能明确但把握略低（如 72%）的站点挡在整站免判之外。
    */
   function siteKindFreeEntry() {
     const SK = globalThis.FocusSiteKind;
@@ -5025,7 +5000,7 @@
     if (e.kind !== 'work' && e.kind !== 'life') return null;
     if (!siteKindInScope(e)) return null;
     const conf = e.confidence == null ? 1 : Number(e.confidence);
-    return { e, follow: e.by === 'user' || conf >= 0.8 };
+    return { e, follow: e.by === 'user' || conf >= 0.6 };
   }
 
   /** 站点类别的一句话结论（遮罩、面板、流水都用它，别各写一份）。 */
@@ -6298,9 +6273,9 @@
   // 截图失败提示
   const CAP_FAIL = {
     switched: '截图失败：截图时页面切换，截图已取消。',
-    blocked: '截图失败：浏览器不允许扩展截取当前页面。请改用「本地图片」。',
-    empty: '截图失败：未取到画面。请刷新后让页面保持打开状态，再重试截图；或改用「本地图片」。',
-    exception: '截图失败：未授权扩展截取当前页面。请刷新页面或检查扩展权限后重试，或改用「本地图片」。',
+    blocked: '截图失败：浏览器不允许扩展截取当前页面。',
+    empty: '截图失败：未取到画面。请刷新后让页面保持打开状态，再重试截图。',
+    exception: '截图失败：未授权扩展截取当前页面。请刷新页面或检查扩展权限后重试。',
   };
 
   // 秒数、暂停规则、文案、倒计时条界面都是**两端共用**的 —— 见 appeal-capture.js。
@@ -6368,17 +6343,13 @@
     const cap = el('button', 'btn-mini', '截图');
     cap.setAttribute('data-tip', SHOT_TIP);
     bindTip(cap);
-    const pickFile = el('button', 'btn-mini', '本地图片');
-    const file = document.createElement('input');
-    file.type = 'file'; file.accept = 'image/png,image/jpeg,image/webp';
-    file.style.display = 'none';
-    capRow.append(cap, pickFile);
+    capRow.append(cap);
     const chip = el('div', 'thumb-chip');
     const chipName = el('span', '', '');
     const chipDel = el('span', 'thumb-del', '移除');
     chip.append(chipName, chipDel);
     const thumb = el('img', 'appealthumb');
-    f2.append(h2, capRow, file, chip, thumb);
+    f2.append(h2, capRow, chip, thumb);
 
     // 提交 / 取消
     const action = el('div', 'action-bar');
@@ -6417,22 +6388,7 @@
     cancel.onclick = closeAppeal;
     send.onclick = () => { void submitAppeal(); };
     cap.onclick = () => { void startCapture(); };
-    pickFile.onclick = () => file.click();
     chipDel.onclick = () => { capturedImage = ''; capturedName = ''; showThumb(); setAppealMsg(''); };
-    file.addEventListener('change', () => {
-      const f = file.files && file.files[0];
-      if (!f) return;
-      if (f.size > 6 * 1024 * 1024) { setAppealMsg('图片大小不得超过 6MB，请更换较小图片。', 'err'); return; }
-      const fr = new FileReader();
-      fr.onload = () => {
-        capturedImage = String(fr.result);
-        capturedName = f.name || '本地图片';
-        showThumb();
-        setAppealMsg('');
-      };
-      fr.onerror = () => setAppealMsg('无法读取该图片，请重新选择。', 'err');
-      fr.readAsDataURL(f);
-    });
 
     appealEls = { box, now, conclusion, metrics, kindBtns, note, count, msg, send,
                   thumb, chip, chipName, cap, capnum, capfill, badge, reject, rejectWhy, rejectShot,
@@ -7725,11 +7681,11 @@
     if (halted) return;
     if (!isForegroundPage()) return;     // 后台不排队，回到前台会补一次
     // 不需要页面内容的规则**不排队**：黑名单 / 白名单 /
-    // 临时放行 / 工具站 / 直播 / 站点类别免判都是纯内存判断，命中就直接判。
+    // 临时放行 / 工具站 / 站点类别免判都是纯内存判断，命中就直接判。
     // 这些规则排在去抖之后时，fireCollect 的"正文仍在增长就再等 2.5 秒、最长 60 秒"
     // 保护会使活跃页面（网易云这类 SPA）上的黑名单也要等待十余秒。
     // 只在首次判定 / 导航 / 回到前台时抢跑：结构变动与滚动每秒能来八九次，
-    //   每次都跑一遍直播检测这类 DOM 查询没必要。
+    //   每次都把这些规则跑一遍没必要。
     // 站点类别还没判过（needSiteKind）要异步问一次，不能在这里抢跑 —— 照旧走去抖。
     // 这里跳过的只是等待，规则本身 run() 开头会再算一遍（纯内存，可忽略）。
     if (reason !== 'mutation' && reason !== 'scroll') {

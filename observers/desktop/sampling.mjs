@@ -29,7 +29,7 @@ import { readSettings, readUsage, readDesktopLists } from '../../shared/settings
 // 临时放行（3、5 或 10 分钟及浏览器侧使用）：权威状态位于服务端，
 // 此处仅查询窗口当前是否处于放行有效期内。
 import { readPass } from '../../shared/pass-state.mjs';
-import { judgeByContent, lookupWindows, isBrowserApp, windowKey, clearVerdict,
+import { judgeByContent, lookupWindows, isBrowserApp, windowKey, windowKeyOf, clearVerdict,
          wasJustDeepened, isTimelyWindow, AD_RETRY_MS } from './window-judge.mjs';
 import { isSelfWindow, isWxMainWindow, isWxToolWindow, targetKey, releaseKey, classify } from './identify.mjs';
 // 抽样流水：每次抓屏或读屏写入一条，按天落盘并保留 30 天。
@@ -265,8 +265,9 @@ let lastRunAt = 0;
 
 function newSession(rec, now) {
   return {
-    // 会话键：进程名、类名与归一化标题，会话表按该键索引，判定结论使用同一键。
-    key: windowKey(rec.app, rec.cls, rec.title),
+    // 会话键：进程名、类名与归一化标题；及时判定窗口另带窗口实例段
+    // （见 window-judge.mjs 的 windowKeyOf），会话表、判定结论与申诉使用同一键。
+    key: windowKeyOf(rec),
     // 句柄仅用于诊断，不作为键；同一键可由不同句柄先后对应。
     hwnd: rec.hwnd,
     app: rec.app,
@@ -412,15 +413,17 @@ export function tick() {
   // 该两类抽样结果不改变动作。判据使用与下方抽样相同的 lookupWindows，
   // 未判定类别的窗口按中性处理。该判断位于建立会话之前，
   // 并删除上一轮遗留的同类会话。
-  const preHit = Object.values(lookupWindows([{ app: rec.app, cls: rec.cls, title: rec.title }]))[0];
+  const recKey = windowKeyOf(rec);
+  const preHit = Object.values(lookupWindows([{ app: rec.app, cls: rec.cls, title: rec.title,
+                                                hwnd: rec.hwnd }]))[0];
   const preCat = (preHit && preHit.cat) || 'neutral';
   if (preCat === 'system' || preCat === 'entertainment') {
-    sessions.delete(windowKey(rec.app, rec.cls, rec.title));
+    sessions.delete(recKey);
     curKey = '';
     return skip('类别=' + preCat + '（这两类不抽样）');
   }
 
-  const sk = windowKey(rec.app, rec.cls, rec.title);
+  const sk = recKey;
   const prev = lastSess;              // 上一轮那个会话（换键时要把"抽不到"的计数带过来）
   curKey = sk;
   let sess = sessions.get(sk);
@@ -525,7 +528,7 @@ export function tick() {
   // system 类不抽样：该类永不拦截，抽样只会产生抓屏与调用开销。
   if (cat === 'system') { hold(sess, now, '类别=system'); return skip('类别=system'); }
 
-  const key = windowKey(sess.app, sess.cls, sess.title);
+  const key = sess.key;
 
   // 刚被深挖读取过内容的窗口，第一个检查点按已抽样一次处理：
   // 深挖与首个检查点读取同一屏幕，间隔内重复抓屏与调用会产生相同结论。
@@ -675,7 +678,7 @@ async function runCheck(sess) {
       sess.adFails = 0;                 // 这一次不是广告，开屏重抓链结束
       // 记录抽查进度（挂在窗口键上，跨会话使用）：acc 为累计活跃实际值，
       // seen 用于计算离开时长。
-      setProgress(windowKey(sess.app, sess.cls, sess.title), {
+      setProgress(sess.key, {
         n: sess.checkIndex,
         acc: sess.activeMs,
         seen: now,
@@ -701,7 +704,7 @@ async function runCheck(sess) {
         if (sess.adFails >= AD_MAX_CANCEL) {
           sess.adFails = 0;
           sess.checkIndex++;
-          setProgress(windowKey(sess.app, sess.cls, sess.title), {
+          setProgress(sess.key, {
             n: sess.checkIndex, acc: sess.activeMs, seen: now, day: dayKey(),
           });
           sess.holdUntil = now + HOLD_MS;
@@ -729,7 +732,7 @@ async function runCheck(sess) {
     if (!dupSkip) recordSample({
       ts: now,
       app: sess.app, cls: sess.cls, title: sess.title,
-      key: windowKey(sess.app, sess.cls, sess.title),
+      key: sess.key,
       status: lg.status, code: lg.code, detail: lg.detail,
       by: r.by || '',
       via: r.via || '',
@@ -782,14 +785,14 @@ export function status() {
     .sort((a, b) => b.lastSeenAt - a.lastSeenAt)
     .slice(0, 8)
     .map(s => {
-      const sKey = windowKey(s.app, s.cls, s.title);
+      const sKey = s.key;
       const since = cooling.get(sKey);
       const sinceMask = maskCooling.get(sKey);      // 遮罩驱动的冷静，规则类窗口仅有此项
       return {
         app: s.app,
         // 同时返回键，遮罩卡片据此查询剩余冷静时间；
-        // 桌面端按进程名、类名与归一化标题计算，两处须一致
-        key: windowKey(s.app, s.cls, s.title),
+        // 桌面端使用 windowKeyOf 计算（及时判定窗口带实例段），两处须一致
+        key: s.key,
         title: String(s.title || '').slice(0, 60),
         current: s.key === curKey,
         activeS: Math.round(s.activeMs / 1000),

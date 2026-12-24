@@ -5462,7 +5462,7 @@ function winUsageHtml(){
 //   content = 新窗口判定不确定时补充内容；sample = 到点主动抽样一次；
 //   vision = 抽样时未读出文字，使用读图模型。
 // 网页判定（page 系列）由浏览器扩展上报：
-//   规则 = 域名白名单 / 黑名单 / 实时流名单；AI = 将页面内容交由模型判定。
+//   规则 = 域名白名单 / 黑名单；AI = 将页面内容交由模型判定。
 // 名称中的「判定 / 判断」两套词分别对应：判据来源列表示结论来自何处，
 // 用量账列表示对应的调用路径。
 /**
@@ -5477,7 +5477,7 @@ const SRC_HELP = [
   { vs: ['builtin'], name: '内置规则',
     why: 'Foxus 自身、微信主窗口及浮层、朋友圈、小程序、安装卸载、休眠、本地文件' },
   { vs: ['rule'], name: '站点与程序规则',
-    why: '站点类别、程序类别、工具站、直播、无目的信息流浏览' },
+    why: '站点类别、程序类别、工具站、无目的信息流浏览' },
   { vs: ['cache'], name: '缓存结论',
     why: '复用已有 AI 分数或程序类别结果，包括系统软件、微信身份基线' },
   { vs: ['ai'], name: '模型判定',
@@ -5507,7 +5507,7 @@ const BY_HELP = [
   { vs: ['user'], name: '申诉裁决',
     why: '经用户申诉及模型裁决采纳后形成' },
   { vs: ['page-rule', 'whitelist'], name: '网页名单命中',
-    why: '命中网页白名单、黑名单或实时流名单' },
+    why: '命中网页白名单、黑名单' },
   { vs: ['page-ai'], name: '网页模型判定',
     why: '浏览器扩展提取网页内容并提交模型判定' },
   { vs: ['tool-site'], name: '工具站免判',
@@ -6655,10 +6655,10 @@ function flowHtml(st, dec){
   // 避免「办公学习」折成两行。
   const colgroup = DEV_MODE
     ? '<colgroup><col style="width:96px"><col><col style="width:84px"><col style="width:80px">'
-      + '<col style="width:80px"><col style="width:56px"><col style="width:96px">'
+      + '<col style="width:80px"><col style="width:108px"><col style="width:96px">'
       + '<col style="width:96px"><col style="width:240px"></colgroup>'
     : '<colgroup><col style="width:96px"><col><col style="width:84px"><col style="width:80px">'
-      + '<col style="width:80px"><col style="width:56px"><col style="width:240px"></colgroup>';
+      + '<col style="width:80px"><col style="width:108px"><col style="width:240px"></colgroup>';
   const head = '<table>' + colgroup + '<thead><tr>'
     + '<th>时间</th><th>窗口<br><span class="hint">进程 / 类名 / 标题</span></th>'
     + '<th>软件类别</th><th>分心倾向</th><th>判定把握</th><th>判定</th>'
@@ -6718,7 +6718,12 @@ function flowHtml(st, dec){
     const dv = decD(d);
     const cv = decC(d);
 
-    const masked = d.action === 'mask';
+    const act = String(d.action || '');
+    // mask-off = 结论该拦、遮罩关闭（仅记录）；其余拦截结论为 mask。
+    // maskOffSeen 记录判定当时是否仅记录模式（历史行没有该字段，按 mask-off 识别）。
+    const blockAct = act === 'mask' || act === 'mask-off';
+    const onlyRec = d.maskOffSeen === 1 || act === 'mask-off';
+    const actText = (blockAct ? '拦截' : '放行') + (onlyRec ? '·仅记录' : '');
     // 「有无结论」依据该行是否存在任一结论数据（判据来源 by、结论时刻 vat 或类别），
     // 不以「类别列是否为空」判断：类别为空不代表未判定。
     // 规则放行行（Foxus 自身、朋友圈）与插件上报的网页行均无类别，结论位于判定与理由列。
@@ -6750,8 +6755,9 @@ function flowHtml(st, dec){
       + '<td>' + catCellHtml(d, cat, catBy) + '</td>'
       + '<td>' + (dv == null ? '<span class="hint">—</span>' : dv) + '</td>'
       + '<td>' + (cv == null ? '<span class="hint">—</span>' : cv) + '</td>'
-      + '<td style="' + (masked ? 'color:var(--bad-text); font-weight:600' : '') + '">'
-      +   (masked ? '拦' : '放') + '</td>'
+      + '<td style="' + (blockAct ? 'color:var(--bad-text); font-weight:600' : '') + '"'
+      +   (onlyRec ? ' title="仅记录：拦截遮罩已关闭，判定结论照常记录"' : '') + '>'
+      +   actText + '</td>'
       // 「本次依据」「判据来源」仅在开发者模式显示。
       + (DEV_MODE
           ? '<td><span style="color:' + basisColorOf(basis) + '"'
@@ -7212,10 +7218,9 @@ function samplingLiveHtml(st, log){
 }
 
 /**
- * 申诉面板：填写理由并上传截图，交由 AI 裁决。
- * 两者均为必需：理由用于确定核查方向；截图避免仅依据单方陈述，
- * 否则申诉将失去门槛。
- * 服务端同样校验（理由为空或未配置读图模型时直接拒绝）。
+ * 申诉面板（缓存管理 › 软件类别 / 站点性质）：填写理由交由 AI 裁决。
+ * 本地上传截图通道已于 2026-12-24 删除；本面板不再附带截图。
+ * 服务端同样校验（理由为空时直接拒绝）。
  */
 // ── 危险操作确认 ──────────────────────────────────────────
 // 规则：所有用户可触发的删除 / 清空 / 重置操作，一律先弹确认框。
@@ -7332,7 +7337,7 @@ function saveGate(btn, msg, baseCls, quiet){
 //    · 软件类别：应用级缓存行「申诉」→ 修改程序类别；
 //    · 站点性质：站点属性行「申诉」→ 修改域名类别。
 //  内容级缓存与页面结论没有申诉入口。
-//  文案来自用户确认稿；截图仅允许本地文件，不自动截屏。
+//  文案来自用户确认稿；本地上传截图通道已删除（2026-12-24），本面板不再附带截图。
 // ═══════════════════════════════════════════════════════════════════════
 async function showCacheAppeal(kind, item){
   const old = $('cacheAppealBox');
@@ -7390,16 +7395,6 @@ async function showCacheAppeal(kind, item){
               : '例如：该程序只用于课程学习与论文阅读，不属于娱乐消遣') + '"></textarea>'
     +       '<div class="ap2-count" id="ap2Count">0 / 200</div>'
     +     '</div>'
-    +     '<div class="ap2-field">'
-    +       '<span class="ap2-label">③ 证据截图</span>'
-    +       '<div class="ap2-shot">'
-    +         '<button type="button" class="ap2-btn" id="ap2Pick">本地图片</button>'
-    +         '<span class="ap2-note">仅支持本地上传，图片不超过 6MB。</span>'
-    +         '<input type="file" id="ap2File" accept="image/png,image/jpeg,image/webp" style="display:none">'
-    +       '</div>'
-    +       '<div class="ap2-thumb" id="ap2Thumb"><img id="ap2Img" alt=""><span id="ap2ThumbName"></span>'
-    +         '<span class="ap2-thumb-del" id="ap2Clear">移除</span></div>'
-    +     '</div>'
     +     '<div class="ap2-act">'
     +       '<button type="button" class="ap2-btn primary" id="ap2Send">提交</button>'
     +       '<button type="button" class="ap2-btn" id="ap2Cancel">取消</button>'
@@ -7407,21 +7402,14 @@ async function showCacheAppeal(kind, item){
     +     '<div class="ap2-msg" id="ap2Msg"></div>'
     +     '<div class="ap2-reject" id="ap2Reject">'
     +       '<div class="ap2-reject-why" id="ap2RejectWhy"></div>'
-    +       '<div id="ap2RejectShot" hidden>补充截图后重试更利于裁决。</div>'
     +     '</div>'
     +   '</div>'
         + '</div>';
   document.body.appendChild(box);
 
   let picked = '';
-  let imgData = '', imgName = '';
   const msg = $('ap2Msg');
   const say = (text, cls) => { msg.className = 'ap2-msg' + (cls ? ' ' + cls : ''); msg.textContent = text || ''; };
-  const showThumb = () => {
-    const t = $('ap2Thumb');
-    t.classList.toggle('on', !!imgData);
-    if(imgData){ $('ap2Img').src = imgData; $('ap2ThumbName').textContent = imgName; }
-  };
   const close = () => { box.remove(); document.removeEventListener('keydown', onKey); };
   const onKey = e => { if(e.key === 'Escape') close(); };
   document.addEventListener('keydown', onKey);
@@ -7452,22 +7440,6 @@ async function showCacheAppeal(kind, item){
     $('ap2Count').textContent = $('ap2Note').value.length + ' / 200';
     refreshSend();
   });
-  $('ap2Pick').addEventListener('click', () => $('ap2File').click());
-  $('ap2File').addEventListener('change', () => {
-    const f = $('ap2File').files && $('ap2File').files[0];
-    if(!f) return;
-    if(f.size > 6 * 1024 * 1024){ say('图片大小不得超过 6MB，请更换较小图片。', 'err'); return; }
-    const fr = new FileReader();
-    fr.onload = () => { imgData = String(fr.result); imgName = f.name || '本地图片'; showThumb(); say(''); };
-    fr.onerror = () => say('无法读取该图片，请重新选择。', 'err');
-    fr.readAsDataURL(f);
-  });
-  $('ap2Clear').addEventListener('click', () => {
-    imgData = ''; imgName = '';
-    $('ap2File').value = '';
-    $('ap2Img').removeAttribute('src');
-    showThumb();
-  });
   $('ap2Cancel').addEventListener('click', close);
 
   $('ap2Send').addEventListener('click', async () => {
@@ -7476,7 +7448,7 @@ async function showCacheAppeal(kind, item){
     if(!note) return say('请填写申诉理由。', 'err');
     if(note.length > 200) return say('申诉理由不超过 200 字。', 'err');
     $('ap2Reject').classList.remove('on');
-    say(imgData ? '正在读图并提交 AI 裁决…' : '正在提交 AI 裁决…');
+    say('正在提交 AI 裁决…');
     $('ap2Send').disabled = true;
     try{
       // 不能使用 getJson：它遇到 error 即抛出，会将「额度用完 / 黑名单」
@@ -7484,9 +7456,9 @@ async function showCacheAppeal(kind, item){
       const rsp = await fetch(isSite ? '/api/site-correct' : '/api/window-correct', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(isSite
-          ? { host: item.host, kind: picked, note, image: imgData }
+          ? { host: item.host, kind: picked, note }
           : { key: String(item.app || '').toLowerCase() + '\u0000\u0000',
-              verdict: '', cat: picked, note, image: imgData }),
+              verdict: '', cat: picked, note }),
       });
       const j = await rsp.json().catch(() => ({}));
       if(j.code === 'appeal-cap'){
@@ -7516,7 +7488,6 @@ async function showCacheAppeal(kind, item){
       $('ap2RejectWhy').textContent = j.why
         ? 'AI 未采纳：' + j.why
         : 'AI 未采纳，申诉理由与当前判定依据不符';
-      $('ap2RejectShot').hidden = !!imgData;
       $('ap2Reject').classList.add('on');
       $('ap2Send').disabled = false;
     }catch(e){
@@ -10254,7 +10225,7 @@ async function rulesAppeals(box){
   const items = j.items || [];
   // 列与判定详情「申诉裁决」一致。
   const cols = [
-    ['时间', 8], ['目标（进程 · 域名 · 标题）', 34], ['原类别', 12],
+    ['时间', 8], ['目标（进程 · URL · 标题）', 34], ['原类别', 12],
     ['用户申诉类别', 14], ['判定', 10], ['理由 / 失败原因', 22],
   ];
   let table = '<table><colgroup>'
@@ -10270,7 +10241,7 @@ async function rulesAppeals(box){
   } else {
     for(const it of items){
       const t = new Date(it.ts).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-      const target = [it.app, it.host, it.title].filter(Boolean).join(' · ') || it.url || '—';
+      const target = [it.app, it.url || it.host, it.title].filter(Boolean).join(' · ') || '—';
       table += '<tr>'
         + '<td style="white-space:nowrap">' + t + '</td>'
         + '<td>' + esc(target) + '</td>'
@@ -11737,9 +11708,15 @@ async function renderV2Usage(force){
     if(t.closest('#vpCancel')){ vuPricingCancel(); return; }
     // 定价视图表单内点击（选日 / 翻月 / 关日历）
     if(VU_PRICING_MODE){
+      // 翻月会整块重绘 #vpCalPop，事件目标随即脱离 DOM，事后 t.closest('#vpCalPop')
+      // 会返回 null 而误关日历；事件路径在派发时已固定，先取出来再处理（同 #calPop）。
+      const path = typeof e.composedPath === 'function' ? e.composedPath() : [];
+      const pop0 = $('vpCalPop');
+      const inPop = !!((pop0 && path.includes(pop0)) || (t.closest && t.closest('#vpCalPop')));
+      const onDayBtn = !!(t.closest && t.closest('.daybtn'));
       vuPickClick(e);
       // 点击其他位置时关闭日历
-      if(!(t.closest && t.closest('#vpCalPop')) && !(t.closest && t.closest('.daybtn'))) vuHidePick();
+      if(!inPop && !onDayBtn) vuHidePick();
     }
   };
 

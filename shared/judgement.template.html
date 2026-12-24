@@ -1065,7 +1065,7 @@
     };
 
     /**
-     * 目标那一列：**有什么写什么**，顺序是 进程 · 域名 · 类名 · 标题。
+     * 目标那一列：**有什么写什么**，顺序是 进程 · URL · 类名 · 标题。
      *
      * ⚠ 网页那一档**必须把域名带上**（2026-10-14 修）：它的 `app` 是浏览器本身
      *   （msedge），不带域名的话整屏都是"msedge · 某某标题"，**看不出是哪个站**。
@@ -1383,7 +1383,7 @@
       return '<span class="count-zero">—</span>';
     }
 
-    /** 时间视图的目标：按行所属类别选目标形态（网页 = 域名·标题，程序类别 = 进程）。 */
+    /** 时间视图的目标：按行所属类别选目标形态（网页 = URL·标题，程序类别 = 进程）。 */
     function timelineTargetCell(it) {
       const k = kindClass(kindOf(it));
       const key = k === 'page' ? 'targetPage'
@@ -1402,7 +1402,7 @@
         + '<col style="width:30%"><col style="width:6%"><col style="width:5%"></colgroup>';
       const head = '<table>' + colg + '<thead><tr>'
         + '<th class="th-wrap">时间</th><th class="th-wrap">调用类别</th>'
-        + '<th class="th-wrap">目标（进程 · 域名 · 标题）</th><th class="th-wrap">判定</th>'
+        + '<th class="th-wrap">目标（进程 · URL · 标题）</th><th class="th-wrap">判定</th>'
         + '<th class="th-wrap">理由 / 失败原因</th><th class="num-col th-wrap">模型耗时</th>'
         + '<th class="th-wrap">AI 往来</th>'
         + '</tr></thead><tbody>';
@@ -1443,7 +1443,7 @@
 
     const CLASS_COLS = {
       page: [
-        ['time', '时间', 7], ['targetPage', '目标（域名 · 标题）', 28],
+        ['time', '时间', 7], ['targetPage', '目标（URL · 标题）', 28],
         ['verdict', '判定', 7], ['d', '分心倾向', 6], ['c', '判定把握', 6],
         ['basis', '决策依据', 10], ['reason', '理由 / 失败原因', 23],
         ['ms', '模型耗时', 8], ['ai', 'AI 往来', 5],
@@ -1454,17 +1454,17 @@
         ['reason', '理由 / 失败原因', 34], ['ms', '模型耗时', 8], ['ai', 'AI 往来', 5],
       ],
       appeal: [
-        ['time', '时间', 8], ['targetAppeal', '目标（进程 · 域名 · 标题）', 32],
+        ['time', '时间', 8], ['targetAppeal', '目标（进程 · URL · 标题）', 32],
         ['oldCat', '原类别', 10], ['wantCat', '用户申诉类别', 12], ['appeal', '判定', 8],
         ['reason', '理由 / 失败原因', 20], ['ms', '模型耗时', 5], ['ai', 'AI 往来', 5],
       ],
       'site-kind': [
-        ['time', '时间', 7], ['targetSite', '目标（进程 · 域名 · 标题）', 30],
+        ['time', '时间', 7], ['targetSite', '目标（进程 · URL · 标题）', 30],
         ['cat', '类别', 8], ['c', '判定把握', 7], ['reason', '理由 / 失败原因', 36],
         ['ms', '模型耗时', 7], ['ai', 'AI 往来', 5],
       ],
       deepen: [
-        ['time', '时间', 7], ['targetWin', '目标（进程 · 域名 · 标题）', 26],
+        ['time', '时间', 7], ['targetWin', '目标（进程 · URL · 标题）', 26],
         ['verdict', '判定', 7], ['d', '分心倾向', 6], ['c', '判定把握', 6],
         ['reason', '理由 / 失败原因', 36], ['ms', '模型耗时', 7], ['ai', 'AI 往来', 5],
       ],
@@ -1479,7 +1479,7 @@
         ['ms', '耗时', 8], ['ai', 'AI 往来', 8],
       ],
       sample: [
-        ['time', '时间', 7], ['targetWin', '目标（进程 · 域名 · 标题）', 28],
+        ['time', '时间', 7], ['targetWin', '目标（进程 · URL · 标题）', 28],
         ['verdict', '判定', 6], ['d', '分心倾向', 5], ['c', '判定把握', 5],
         ['reason', '理由 / 失败原因', 30], ['grab', '抓屏', 4], ['ms', '模型耗时', 6],
         ['mask', '遮罩', 4], ['ai', 'AI 往来', 5],
@@ -1511,13 +1511,13 @@
       const naming = (key === 'targetNameV1' || key === 'targetNameV2');
       let main, sub = '';
       if (naming) { main = nameRangeText(it); }
-      else if (key === 'targetPage') { main = t.host || whoOf(it); sub = t.title || ''; }
+      else if (key === 'targetPage') { main = t.url || t.host || whoOf(it); sub = t.title || ''; }
       else if (key === 'targetHost') { main = t.host || whoOf(it); }
       else if (key === 'targetProc') { main = t.app || whoOf(it); }
       else if (key === 'targetAppeal') {
-        main = [t.host, t.title].filter(Boolean).join(' · ') || whoOf(it);
+        main = [t.url || t.host, t.title].filter(Boolean).join(' · ') || whoOf(it);
       } else {
-        main = [t.app, t.host, t.cls].filter(Boolean).join(' · ') || whoOf(it);
+        main = [t.app, t.url || t.host, t.cls].filter(Boolean).join(' · ') || whoOf(it);
         sub = t.title || '';
       }
       const full = main + (sub ? ' · ' + sub : '')

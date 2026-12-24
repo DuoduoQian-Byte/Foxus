@@ -6,7 +6,7 @@
 (function () {
   var SITE = {
     repo: 'https://github.com/DuoduoQian-Byte/Foxus',
-    version: '0.1.0'
+    version: '0.1.1'
   };
 
   function setHref(selector, href) {

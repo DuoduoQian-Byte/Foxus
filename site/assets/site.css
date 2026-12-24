@@ -928,14 +928,45 @@ html.dark .icon-moon {
   text-wrap: balance;
 }
 
+/* 更新日志：每个版本一张卡片 */
+#view-changelog .page-head {
+  padding-bottom: 0;
+  margin-bottom: 24px;
+  border-bottom: 0;
+}
+
+.entry {
+  padding: 22px 26px 24px;
+  /* 半透明白底：与页面底色融合，不像独立白板那样突兀（布局不变，仅填充色）。 */
+  background: rgba(255, 255, 255, 0.55);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: 0 10px 28px -22px rgba(0, 35, 66, 0.35), 0 1px 2px rgba(0, 35, 66, 0.04);
+}
+
+.entry + .entry {
+  margin-top: 24px;
+}
+
+html.dark .entry {
+  background: rgba(12, 32, 48, 0.55);
+  box-shadow: 0 10px 28px -22px rgba(0, 0, 0, 0.65), 0 1px 2px rgba(0, 0, 0, 0.25);
+}
+
+@media (max-width: 639px) {
+  .entry {
+    padding: 18px 18px 20px;
+  }
+}
+
 .entry-head {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px 24px;
-  padding-bottom: 16px;
-  margin-bottom: 20px;
+  gap: 10px 24px;
+  padding-bottom: 14px;
+  margin-bottom: 16px;
   border-bottom: 1px solid var(--line);
 }
 

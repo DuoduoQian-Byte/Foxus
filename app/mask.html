@@ -522,8 +522,6 @@
         </div>
         <div class="shot-bar">
           <button class="btn-mini" id="ap_cap">截图</button>
-          <button class="btn-mini" id="ap_pickfile">本地图片</button>
-          <input type="file" id="ap_file" accept="image/png,image/jpeg,image/webp" style="display:none">
         </div>
         <div class="thumb-chip" id="ap_thumbwrap">
           <span id="ap_thumbsrc"></span>
@@ -614,7 +612,7 @@
   const CAP_MSG = {
     switched: '截图失败：当前活动窗口已切换，目标区域非被拦截窗口。',
     closed: '截图失败：被拦截窗口已关闭或最小化，无法截取有效证据。',
-    'no-picture': '截图失败：未取到画面。请关闭页面后重进，重试截图，或改用「本地图片」。',
+    'no-picture': '截图失败：未取到画面。请关闭页面后重进，重试截图。',
     used: '本页面申诉已耗尽截图机会。',
     'deny-app': '该程序在「禁止截图的程序」名单中，不截取画面。',
   };
@@ -1002,23 +1000,8 @@
   $('ap_cap').addEventListener('click', () => { void startCapture(); });
   capNowEl.addEventListener('click', () => { void window.focusPass.captureSnap(); });
   capStopEl.addEventListener('click', () => { void window.focusPass.captureCancel(); });
-  $('ap_pickfile').addEventListener('click', () => { $('ap_file').click(); });
   $('ap_clear').addEventListener('click', () => {
     capturedImage = ''; capturedName = ''; showThumb(); setMsg('');
-  });
-  $('ap_file').addEventListener('change', () => {
-    const f = $('ap_file').files && $('ap_file').files[0];
-    if (!f) return;
-    if (f.size > 6 * 1024 * 1024) { setMsg('图片大小不得超过 6MB，请更换较小图片。', 'err'); return; }
-    const fr = new FileReader();
-    fr.onload = () => {
-      capturedImage = String(fr.result);
-      capturedName = f.name || '本地图片';
-      showThumb();
-      setMsg('');
-    };
-    fr.onerror = () => setMsg('无法读取该图片，请重新选择。', 'err');
-    fr.readAsDataURL(f);
   });
 
   async function submitAppeal() {

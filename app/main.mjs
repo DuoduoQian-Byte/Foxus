@@ -34,7 +34,7 @@ import { dataRootId } from '../shared/ui-state.mjs';
 // 控制台设为 UTF-8；Electron 启动时会将其重置为 GBK
 import { useUtf8Console } from '../shared/console-utf8.mjs';
 import { normApp } from '../shared/app-name.mjs';
-import { windowKey, coarseKey, isBrowserApp, builtinOf, isInstallerWindow } from '../observers/desktop/window-judge.mjs';
+import { windowKeyOf, coarseKey, isBrowserApp, builtinOf, isInstallerWindow } from '../observers/desktop/window-judge.mjs';
 import { windowBasisOf, maskBasis } from '../observers/desktop/window-basis.mjs';
 import { classify, targetKey, releaseKey, AI_RULE, ENT_RULE, isTimelyWindow } from '../observers/desktop/identify.mjs';
 // 每个出口直接构造 basisTrace，不发送 src / by / why / label。
@@ -167,7 +167,7 @@ const SERVICE = 'http://127.0.0.1:8080';
 // 括号内的 git 短哈希供开发定位使用。
 // 桌面端改动后递增 VERSION。
 // 编号只增不跳：已回退提交用过的编号仍保留在 reflog 中，复用会使版本号失去唯一性。
-const VERSION = 'f235';
+const VERSION = 'f236';
 
 // 首装判据：外壳启动时读一次数据根，服务尚未拉起。
 // 没有 settings.json = 全新安装 → 主窗口一出现就把任务栏角标点亮；
@@ -982,7 +982,7 @@ function showMask(rec, rule, target, st, aiHit = null) {
   maskApp = rec.app || '';
   // 记录窗口键：申诉采纳后用于确认改判对象与当前遮罩一致（见 appeal:close）。
   // 目标变化时清除上一次的采纳标记，避免归于错误的对象。
-  const wk = windowKey(rec.app, rec.cls, rec.title);
+  const wk = windowKeyOf(rec);
   if (wk !== maskWinKey) { appealAcceptedFor = ''; capUsedFor = ''; }
   maskWinKey = wk;
   maskByAI = aiHit != null;
@@ -1111,9 +1111,9 @@ function showMask(rec, rule, target, st, aiHit = null) {
     target,
     // 申诉使用窗口键，不能用 target 代替：target 属于放行配额标识
     // （app·归一化标题，见 identify.mjs 的 targetKey），窗口键格式为
-    // app\0类名\0归一化标题（window-judge.mjs 的 windowKey）。两者格式不同，
-    // 用 target 申诉会导致键解析错误、查询不到条目。
-    key: windowKey(rec.app, rec.cls, rec.title),
+    // app\0类名\0归一化标题（及时判定窗口另带实例段，见 window-judge.mjs 的
+    // windowKeyOf）。两者格式不同，用 target 申诉会导致键解析错误、查询不到条目。
+    key: windowKeyOf(rec),
     detail: target,          // 卡片显示的详情文本
     used: st.used || {},
     // 娱乐类不提供「本次放行」：该出口用于短时查看，
@@ -1727,7 +1727,7 @@ function watchUnknown(rec, target, lists) {
   // "已有结论"的判据是该结论当前仍在内存中，而不是曾经取得过。
   // 服务端会清除过期或冷静期结束的结论，桌面端持有的是副本；
   // 副本消失后必须重新查询，否则该窗口会停留在无结论状态，既不拦截也不重新判定。
-  const k = windowKey(rec.app, rec.cls, rec.title);
+  const k = windowKeyOf(rec);
   const st = asked.get(target);
   // "已取得结论"的判据是细层存在分数（d 有值）；仅有类别的粗层条目不满足该条件，
   // 仍需一次内容判定。
@@ -1775,7 +1775,7 @@ async function reportWindow(rec, target) {
     const hit = got.find(([, v]) => v && v.d != null);
     if (hit) {
       // 记录窗口键，下一轮用于判断该结论是否仍在内存中（见 watchUnknown）
-      asked.set(target, { at: Date.now(), got: true, tries: 1, k: windowKey(rec.app, rec.cls, rec.title) });
+      asked.set(target, { at: Date.now(), got: true, tries: 1, k: windowKeyOf(rec) });
       const v = hit[1];
       console.log('  ' + ts() + '  AI 判过：' + rec.app + '　'
         + String(rec.title || '').slice(0, 34) + '　分心 ' + v.d + '　把握 ' + v.c);
@@ -1846,7 +1846,7 @@ let fgAt = 0;                           // 会话开始时刻（毫秒）
 function reportDecision(rec, target, basisInput, info = {}) {
   // 签名使用归一化后的窗口键，不使用 target：target 为"进程·标题"原样拼接，
   // 标题可能包含随时间变化的装饰字符，作为签名会导致同一窗口逐秒产生记录。
-  const k = windowKey(rec.app, rec.cls, rec.title);
+  const k = windowKeyOf(rec);
   // 依据由结构化事实构造，不拼接 src / by / why / label。
   // 构造失败说明出口实现有误：不上报，记录诊断，服务端同样会拒绝接收。
   let built;
@@ -2212,7 +2212,7 @@ async function tick() {
     // 位于 sample 之后、所有判定分支之前，保证各出口上报的 fgAt 均为该窗口的会话开始时刻。
     if (!rec || rec.min) { fgKey = ''; fgAt = 0; }
     else {
-      const wk = windowKey(rec.app, rec.cls, rec.title);
+      const wk = windowKeyOf(rec);
       if (wk !== fgKey) {
         fgKey = wk;
         fgAt = Date.now();
@@ -2280,7 +2280,7 @@ async function tick() {
     //   · 娱乐类：直接拦截，不看分心分；
     //   · 其余类别（含办公学习）：分心分与把握同时达到门槛才拦截。
     if (!rule && rec && !rec.min) {
-      const v = aiVerdicts.get(windowKey(rec.app, rec.cls, rec.title));
+      const v = aiVerdicts.get(windowKeyOf(rec));
       const co = aiCoarse.get(coarseKey(rec.app));
       // 娱乐类不检查把握：cat 表示软件类别，d/c 表示当前使用内容，两者粒度不同。
       // 娱乐类软件无论分数高低均应拦截。可用于办公的软件（Word、记事本、浏览器）
@@ -2304,7 +2304,7 @@ async function tick() {
       const queued = watchUnknown(rec, target, lists);   // 未判定窗口：停留足够时间后才上报
       // 未命中规则时同样写入流水，并区分"从未判定"与"已判定但未达门槛"：
       // 合并为"未命中规则"会使已命中缓存的情况被误认为持续重新判定。
-      const v = rec ? aiVerdicts.get(windowKey(rec.app, rec.cls, rec.title)) : null;
+      const v = rec ? aiVerdicts.get(windowKeyOf(rec)) : null;
       const co2 = rec ? aiCoarse.get(coarseKey(rec.app)) : null;
       let label;
       // 判断一行是否有结论不能只看细缓存分数：系统软件与微信身份基线的结论来自
@@ -2461,7 +2461,7 @@ async function tick() {
     // 遮罩是已得出的判定结论，配额只决定放行方式，通道故障不撤销结论。
     const st2 = st || { used: {}, quotaErr: true };
     // 倒计时使用服务返回的剩余秒数，不自行计数（见 coolLeftOf）。
-    st2.coolLeftS = await coolLeftOf(windowKey(rec.app, rec.cls, rec.title));
+    st2.coolLeftS = await coolLeftOf(windowKeyOf(rec));
     st2.cat = aiHit ? aiHit.cat : '';        // 娱乐类不会自动解除
 
     // 「关闭这个窗口」后的免打扰：系统确认框可能仍在显示，期间不重新显示遮罩。
